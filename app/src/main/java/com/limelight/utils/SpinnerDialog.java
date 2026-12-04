@@ -25,6 +25,7 @@ public class SpinnerDialog implements Runnable, OnCancelListener {
     private GlassDialogHandle glassHandle;
     private TextView messageTextView;
     private final boolean finish;
+    private volatile boolean dismissed;
 
     private static final ArrayList<SpinnerDialog> rundownDialogs = new ArrayList<>();
 
@@ -36,6 +37,7 @@ public class SpinnerDialog implements Runnable, OnCancelListener {
         this.progressDialog = null;
         this.glassHandle = null;
         this.finish = finish;
+        this.dismissed = false;
     }
 
     public static SpinnerDialog displayDialog(Activity activity, String title, String message, boolean finish)
@@ -52,6 +54,7 @@ public class SpinnerDialog implements Runnable, OnCancelListener {
             while (i.hasNext()) {
                 SpinnerDialog dialog = i.next();
                 if (dialog.activity == activity) {
+                    dialog.dismissed = true;
                     i.remove();
                     if (dialog.progressDialog != null && dialog.progressDialog.isShowing()) {
                         dialog.progressDialog.dismiss();
@@ -67,7 +70,9 @@ public class SpinnerDialog implements Runnable, OnCancelListener {
 
     public void dismiss()
     {
-        // Running again with progressDialog/glassHandle != null will destroy it
+        // Idempotent dismiss: prevents calling dismiss() twice or before first run()
+        // from accidentally re-showing the spinner.
+        dismissed = true;
         activity.runOnUiThread(this);
     }
 
@@ -95,8 +100,21 @@ public class SpinnerDialog implements Runnable, OnCancelListener {
         }
 
         if (UiHelper.isLiquidGlassEnabled(activity)) {
+            if (dismissed) {
+                synchronized (rundownDialogs) {
+                    rundownDialogs.remove(this);
+                    if (glassHandle != null) {
+                        glassHandle.dismiss();
+                        glassHandle = null;
+                    }
+                }
+                return;
+            }
             if (glassHandle == null) {
                 synchronized (rundownDialogs) {
+                    if (dismissed) {
+                        return;
+                    }
                     rundownDialogs.add(this);
                     glassHandle = GlassDialogPortal.showSpinner(
                             activity,
@@ -111,13 +129,17 @@ public class SpinnerDialog implements Runnable, OnCancelListener {
                             }
                     );
                 }
-            } else {
-                synchronized (rundownDialogs) {
-                    if (rundownDialogs.remove(this) && glassHandle != null) {
-                        glassHandle.dismiss();
-                        glassHandle = null;
-                    }
+            }
+            return;
+        }
+
+        if (dismissed) {
+            synchronized (rundownDialogs) {
+                rundownDialogs.remove(this);
+                if (progressDialog != null && progressDialog.isShowing()) {
+                    progressDialog.dismiss();
                 }
+                progressDialog = null;
             }
             return;
         }
@@ -145,17 +167,13 @@ public class SpinnerDialog implements Runnable, OnCancelListener {
             progressDialog.setCanceledOnTouchOutside(false);
 
             synchronized (rundownDialogs) {
+                if (dismissed) {
+                    progressDialog = null;
+                    return;
+                }
                 rundownDialogs.add(this);
                 UiHelper.applyLiquidGlassDialogStyle(activity, progressDialog);
                 progressDialog.show();
-            }
-        }
-        else
-        {
-            synchronized (rundownDialogs) {
-                if (rundownDialogs.remove(this) && progressDialog.isShowing()) {
-                    progressDialog.dismiss();
-                }
             }
         }
     }

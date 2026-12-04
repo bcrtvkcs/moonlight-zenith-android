@@ -50,6 +50,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -126,14 +127,14 @@ object GlassDialogPortal {
     internal fun unregisterHost(activity: Activity) {
         attachedActivities.remove(activity)
         val actId = System.identityHashCode(activity)
-        _requests.value = _requests.value.filterNot { it.activityId == actId }
+        _requests.update { list -> list.filterNot { it.activityId == actId } }
     }
 
     private fun isHostedInScaffold(activity: Activity): Boolean =
         attachedActivities.contains(activity)
 
     internal fun dismissById(id: Long) {
-        _requests.value = _requests.value.filterNot { it.id == id }
+        _requests.update { list -> list.filterNot { it.id == id } }
     }
 
     @JvmStatic
@@ -205,15 +206,15 @@ object GlassDialogPortal {
 
     private fun dispatch(activity: Activity, request: GlassDialogRequest): GlassDialogHandle {
         if (isHostedInScaffold(activity)) {
-            _requests.value = _requests.value + request
+            _requests.update { it + request }
             return object : GlassDialogHandle {
                 override fun dismiss() {
-                    mainHandler.post { dismissById(request.id) }
+                    dismissById(request.id)
                 }
 
                 override fun updateMessage(message: String) {
-                    mainHandler.post {
-                        _requests.value = _requests.value.map { item ->
+                    _requests.update { list ->
+                        list.map { item ->
                             if (item.id == request.id && item is GlassDialogRequest.Spinner) {
                                 item.copy(message = message)
                             } else {

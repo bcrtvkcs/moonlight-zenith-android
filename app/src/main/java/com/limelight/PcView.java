@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.List;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
+import com.limelight.utils.SpinnerDialog;
 import com.limelight.utils.UiHelper;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -74,6 +75,13 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
     private boolean freezeUpdates, runningPolling, inForeground, completeOnCreateCalled;
     private boolean isGlassUi;
     private PcViewGlassController glassController;
+    private final Object pairingLock = new Object();
+    private boolean pairingInProgress = false;
+    private boolean pairingCancelRequested = false;
+    private String activePairingPin = null;
+    private NvHTTP activePairingHttp = null;
+    private Dialog activePairingPinDialog = null;
+    private SpinnerDialog activePairingSpinner = null;
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         public void onServiceConnected(ComponentName className, IBinder binder) {
             final ComputerManagerService.ComputerManagerBinder localBinder =
@@ -362,6 +370,8 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
     public void onDestroy() {
         super.onDestroy();
 
+        cancelActivePairing();
+
         if (managerBinder != null) {
             unbindService(serviceConnection);
         }
@@ -377,7 +387,20 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
         UiHelper.showDecoderCrashDialog(this);
 
         inForeground = true;
-        startComputerUpdates();
+
+        boolean hasActivePair;
+        String pendingPin;
+        synchronized (pairingLock) {
+            hasActivePair = pairingInProgress;
+            pendingPin = activePairingPin;
+        }
+        if (hasActivePair) {
+            if (pendingPin != null) {
+                showActivePairingPinDialog();
+            }
+        } else {
+            startComputerUpdates();
+        }
     }
 
     @Override
@@ -392,6 +415,11 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
     protected void onStop() {
         super.onStop();
 
+        synchronized (pairingLock) {
+            activePairingPinDialog = null;
+            activePairingSpinner = null;
+        }
+        SpinnerDialog.closeDialogs(this);
         Dialog.closeDialogs();
     }
 
@@ -633,6 +661,74 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
         startComputerUpdates();
     }
 
+    private void showActivePairingPinDialog() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                final String pinStr;
+                synchronized (pairingLock) {
+                    if (!pairingInProgress || activePairingPin == null || !inForeground || isFinishing()) {
+                        return;
+                    }
+                    pinStr = activePairingPin;
+                    if (activePairingPinDialog != null) {
+                        activePairingPinDialog.dismiss();
+                        activePairingPinDialog = null;
+                    }
+                    activePairingPinDialog = Dialog.displayDialogWithHandle(
+                            PcView.this,
+                            getResources().getString(R.string.pair_pairing_title),
+                            getResources().getString(R.string.pair_pairing_msg) + " " + pinStr + "\n\n" +
+                                    getResources().getString(R.string.pair_pairing_help),
+                            getResources().getString(R.string.applist_menu_cancel),
+                            new Runnable() {
+                                @Override
+                                public void run() {
+                                    cancelActivePairing();
+                                }
+                            }
+                    );
+                }
+            }
+        });
+    }
+
+    private void cancelActivePairing() {
+        final NvHTTP httpToCancel;
+        final Dialog pinDialogToDismiss;
+        final SpinnerDialog spinnerToDismiss;
+        synchronized (pairingLock) {
+            if (!pairingInProgress) {
+                return;
+            }
+            pairingCancelRequested = true;
+            httpToCancel = activePairingHttp;
+            pinDialogToDismiss = activePairingPinDialog;
+            activePairingPinDialog = null;
+            spinnerToDismiss = activePairingSpinner;
+            activePairingSpinner = null;
+            activePairingPin = null;
+        }
+        if (pinDialogToDismiss != null) {
+            pinDialogToDismiss.dismiss();
+        }
+        if (spinnerToDismiss != null) {
+            spinnerToDismiss.dismiss();
+        }
+        if (httpToCancel != null) {
+            httpToCancel.cancelActivePairing();
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        httpToCancel.unpair();
+                    } catch (IOException ignored) {
+                    }
+                }
+            }).start();
+        }
+    }
+
     private void doPair(final ComputerDetails computer) {
         if (computer.state == ComputerDetails.State.OFFLINE || computer.activeAddress == null) {
             Toast.makeText(PcView.this, getResources().getString(R.string.pair_pc_offline), Toast.LENGTH_SHORT).show();
@@ -643,13 +739,40 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
             return;
         }
 
-        Toast.makeText(PcView.this, getResources().getString(R.string.pairing), Toast.LENGTH_SHORT).show();
+        synchronized (pairingLock) {
+            if (pairingInProgress) {
+                // Never spawn a second concurrent pairing request (which causes Sunshine/Apollo
+                // to reject with "A pairing session with this uniqueid already exists" and wipe
+                // out the active PIN dialog). If we already have a live PIN, simply re-display it.
+                if (activePairingPin != null) {
+                    showActivePairingPinDialog();
+                }
+                return;
+            }
+            pairingInProgress = true;
+            pairingCancelRequested = false;
+            activePairingPin = null;
+            activePairingHttp = null;
+            activePairingPinDialog = null;
+        }
+
+        final SpinnerDialog prepSpinner = SpinnerDialog.displayDialog(
+                PcView.this,
+                getResources().getString(R.string.pair_pairing_title),
+                getResources().getString(R.string.pairing),
+                false
+        );
+        synchronized (pairingLock) {
+            activePairingSpinner = prepSpinner;
+        }
+
         new Thread(new Runnable() {
             @Override
             public void run() {
-                NvHTTP httpConn;
+                NvHTTP httpConn = null;
                 String message;
                 boolean success = false;
+                boolean cancelled = false;
                 try {
                     // Stop updates and wait while pairing
                     stopComputerUpdates(true);
@@ -657,22 +780,37 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
                     httpConn = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer),
                             computer.httpsPort, managerBinder.getUniqueId(), computer.serverCert,
                             PlatformBinding.getCryptoProvider(PcView.this));
+                    boolean alreadyCancelled;
+                    synchronized (pairingLock) {
+                        activePairingHttp = httpConn;
+                        alreadyCancelled = pairingCancelRequested;
+                    }
+                    if (alreadyCancelled) {
+                        httpConn.cancelActivePairing();
+                        throw new IOException("Pairing cancelled");
+                    }
+
                     if (httpConn.getPairState() == PairState.PAIRED) {
                         // Don't display any toast, but open the app list
                         message = null;
                         success = true;
                     }
                     else {
+                        final String serverInfo = httpConn.getServerInfo(true);
                         final String pinStr = PairingManager.generatePinString();
 
-                        // Spin the dialog off in a thread because it blocks
-                        Dialog.displayDialog(PcView.this, getResources().getString(R.string.pair_pairing_title),
-                                getResources().getString(R.string.pair_pairing_msg)+" "+pinStr+"\n\n"+
-                                getResources().getString(R.string.pair_pairing_help), false);
+                        synchronized (pairingLock) {
+                            activePairingPin = pinStr;
+                            if (activePairingSpinner == prepSpinner) {
+                                activePairingSpinner = null;
+                            }
+                        }
+                        prepSpinner.dismiss();
+                        showActivePairingPinDialog();
 
                         PairingManager pm = httpConn.getPairingManager();
 
-                        PairState pairState = pm.pair(httpConn.getServerInfo(true), pinStr);
+                        PairState pairState = pm.pair(serverInfo, pinStr);
                         if (pairState == PairState.PIN_WRONG) {
                             message = getResources().getString(R.string.pair_incorrect_pin);
                         }
@@ -709,26 +847,56 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
                 } catch (FileNotFoundException e) {
                     message = getResources().getString(R.string.error_404);
                 } catch (XmlPullParserException | IOException e) {
-                    e.printStackTrace();
-                    message = e.getMessage();
+                    if (httpConn != null && httpConn.isPairingCancelled()) {
+                        cancelled = true;
+                        message = null;
+                    } else {
+                        e.printStackTrace();
+                        message = e.getMessage();
+                    }
                 }
 
-                Dialog.closeDialogs();
+                final Dialog pinDialogToDismiss;
+                synchronized (pairingLock) {
+                    pinDialogToDismiss = activePairingPinDialog;
+                    activePairingPinDialog = null;
+                    if (activePairingSpinner == prepSpinner) {
+                        activePairingSpinner = null;
+                    }
+                    activePairingPin = null;
+                    activePairingHttp = null;
+                    pairingCancelRequested = false;
+                    pairingInProgress = false;
+                }
+                prepSpinner.dismiss();
+                if (pinDialogToDismiss != null) {
+                    pinDialogToDismiss.dismiss();
+                }
 
                 final String toastMessage = message;
                 final boolean toastSuccess = success;
+                final boolean wasCancelled = cancelled;
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (toastMessage != null) {
-                            Toast.makeText(PcView.this, toastMessage, Toast.LENGTH_LONG).show();
-                        }
-
                         if (toastSuccess) {
                             // Open the app list after a successful pairing attempt
                             doAppList(computer, true, false);
                         }
                         else {
+                            if (!wasCancelled && toastMessage != null) {
+                                if (inForeground && !isFinishing()) {
+                                    Dialog.displayDialog(
+                                            PcView.this,
+                                            getResources().getString(R.string.pair_pairing_title),
+                                            toastMessage,
+                                            false
+                                    );
+                                } else {
+                                    Toast.makeText(PcView.this, toastMessage, Toast.LENGTH_LONG).show();
+                                }
+                            }
+
                             // Start polling again if we're still in the foreground
                             startComputerUpdates();
                         }

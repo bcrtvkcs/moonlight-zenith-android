@@ -4,6 +4,20 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.1.2-zenith] - 2026-12-04
+
+### 🐛 Pairing PIN Dialog Stability, Stale Session Recovery & Dialog Thread Safety
+- **Fix (Prevented Pairing PIN Dialog From Instantly Closing & Eliminated Concurrent Pairing Loops):**
+  - Added a single active pairing guard (`pairingInProgress`) and immediate preparation spinner (`SpinnerDialog`) in `PcView.java` so tapping an unpaired PC while polling stops cannot launch duplicate concurrent `/pair` requests that trigger Sunshine/Apollo's `400: A pairing session with this uniqueid already exists` error and close the live PIN dialog.
+  - Preserved the active pairing PIN across lifecycle transitions (`onStop` / `onResume`) so switching to another app (e.g., opening Sunshine/Apollo Web UI on the same device) and returning to Moonlight automatically restores the live PIN dialog instead of spawning a conflicting session.
+  - Wired the PIN dialog's action button to explicitly cancel the active OkHttp pairing request (`NvHTTP.cancelActivePairing()`) and send `/unpair` best-effort so cancelled or destroyed pairing attempts do not leave stuck sessions on the host.
+  - Added automatic one-shot `/unpair` + retry recovery in `PairingManager.java` when Sunshine/Apollo rejects a pairing attempt due to a stale `uniqueid` session, and surfaced unrecoverable pairing errors in a clear readable dialog instead of an obscured toast.
+- **Fix (Dialog, Spinner & GlassDialogPortal Concurrency Hardening):**
+  - Added generation-guarded, per-dialog idempotent dismissal in `Dialog.java` (`closeGeneration`, `displayDialogWithHandle`, UI-thread `dismiss()`) and `SpinnerDialog.java` (`dismissed` flag) to eliminate background-thread vs. UI-thread race conditions.
+  - Switched `GlassDialogPortal.kt` state mutations to atomic `MutableStateFlow.update { ... }`.
+
+---
+
 ## [v3.1.1-zenith] - 2026-11-27
 
 ### 🐛 Liquid Glass Toggle Parity, Bottom Bar Snap Fix & Seamless Status Bar Edge-to-Edge

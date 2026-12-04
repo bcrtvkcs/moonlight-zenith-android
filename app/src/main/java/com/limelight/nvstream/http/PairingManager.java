@@ -204,10 +204,35 @@ public class PairingManager {
         
         // Send the salt and get the server cert. This doesn't have a read timeout
         // because the user must enter the PIN before the server responds
-        String getCert = http.executePairingCommand("phrase=getservercert&salt="+
-                bytesToHex(salt)+"&clientcert="+bytesToHex(pemCertBytes),
-                false);
-        if (!NvHTTP.getXmlString(getCert, "paired", true).equals("1")) {
+        String getCert;
+        boolean pairedOk;
+        try {
+            getCert = http.executePairingCommand("phrase=getservercert&salt="+
+                    bytesToHex(salt)+"&clientcert="+bytesToHex(pemCertBytes),
+                    false);
+            pairedOk = NvHTTP.getXmlString(getCert, "paired", true).equals("1");
+        } catch (HostHttpResponseException e) {
+            if (isStalePairingSessionError(e) && !http.isPairingCancelled()) {
+                // Sunshine/Apollo rejects a new pairing request with HTTP 400 when a previous
+                // pairing session for our uniqueid is still stuck on the host. Try clearing it
+                // with /unpair once and retrying with the same PIN before surfacing the error.
+                LimeLog.info("Stale pairing session detected on host; attempting unpair + retry");
+                try {
+                    http.unpair();
+                } catch (IOException ignored) {
+                }
+                if (http.isPairingCancelled()) {
+                    throw e;
+                }
+                getCert = http.executePairingCommand("phrase=getservercert&salt="+
+                        bytesToHex(salt)+"&clientcert="+bytesToHex(pemCertBytes),
+                        false);
+                pairedOk = NvHTTP.getXmlString(getCert, "paired", true).equals("1");
+            } else {
+                throw e;
+            }
+        }
+        if (!pairedOk) {
             return PairState.FAILED;
         }
 
@@ -291,6 +316,18 @@ public class PairingManager {
         }
 
         return PairState.PAIRED;
+    }
+
+    private static boolean isStalePairingSessionError(HostHttpResponseException e) {
+        if (e == null) {
+            return false;
+        }
+        String msg = e.getErrorMessage();
+        if (msg == null) {
+            return false;
+        }
+        String lower = msg.toLowerCase(Locale.US);
+        return lower.contains("pairing") && (lower.contains("already") || lower.contains("in progress"));
     }
     
     private interface PairingHashAlgorithm {
