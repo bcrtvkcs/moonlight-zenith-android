@@ -4,27 +4,19 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
-## [v3.1.3-rc2-zenith] - 2026-12-09
+## [v3.1.3-zenith] - 2026-12-09
 
-### 🐛 PiP Media Buttons Typing Letters on Sunshine Hosts (Pre-Release)
-- **Fix (PiP Media Keys):**
-  - PiP media buttons are now sent with `SS_KBE_FLAG_NON_NORMALIZED` (`Game.java`), so Sunshine no longer maps them through its US-layout scancode table, which typed `Q` / `G` / `P` instead of controlling media.
-- **Host requirements:**
-  - **Sunshine v2026.914.233613 and older:** disable **Always Send Scancodes** (Web UI → Configuration → Input). The setting is host-wide and also affects other keys a client sends as non-normalized.
-  - **Sunshine v2026.1207.215152 (pre-release) and newer:** no host setting change should be needed.
-
----
-
-## [v3.1.3-rc1-zenith] - 2026-12-08
-
-### 🎬 Picture-in-Picture (PiP) Windows Media Controls (Pre-Release)
+### 🎬 Picture-in-Picture (PiP) Windows Media Controls
 - **Feat (Isolated PiP Media Action Buttons):**
-  - Added configurable Windows media control buttons directly to the Android Picture-in-Picture (PiP) overlay via `PictureInPictureParams.Builder.setActions(...)` (`Game.java`, `KeyboardTranslator.java`), sending standard global Windows virtual keys (`VK_MEDIA_PLAY_PAUSE`, `VK_MEDIA_PREV_TRACK`, `VK_MEDIA_NEXT_TRACK`) over the Moonlight input stream.
-  - Added **Picture-in-Picture media controls** (`list_pip_controls`) under **UI Settings** (dependent on PiP mode) with three options:
+  - Added configurable Windows media control buttons directly to the Android Picture-in-Picture (PiP) overlay (`Game.java`, `KeyboardTranslator.java`), sending the global Windows media keys (`VK_MEDIA_PLAY_PAUSE`, `VK_MEDIA_PREV_TRACK`, `VK_MEDIA_NEXT_TRACK`) over the Moonlight input stream.
+  - Added **Picture-in-Picture media controls** under **UI Settings** (dependent on PiP mode) with three options:
     - **Play/Pause & Previous/Next Track** *(Default)*
     - **Play/Pause only**
     - **Off (Observer only)**
-  - **Zero KDE Connect / System MediaSession Conflict:** Uses only package-scoped `PendingIntent` + non-exported dynamic `BroadcastReceiver` (`RECEIVER_NOT_EXPORTED` on Android 13+) without creating a `MediaSession`, modifying `AudioFocus`, or intercepting hardware `KEYCODE_MEDIA_*` events.
+  - **No KDE Connect / system MediaSession conflict:** uses only a package-scoped `PendingIntent` and a non-exported `BroadcastReceiver`, without creating a `MediaSession`, requesting audio focus, or intercepting hardware media keys.
+- **Host requirements (Sunshine on Windows):**
+  - **Sunshine v2026.914.233613 and older:** disable **Always Send Scancodes** (Web UI → Configuration → Input), otherwise the buttons type `Q` / `G` / `P`. The setting is host-wide and also affects other keys a client sends as non-normalized.
+  - **Sunshine v2026.1207.215152 (pre-release) and newer:** no host setting change is needed.
 
 ---
 
