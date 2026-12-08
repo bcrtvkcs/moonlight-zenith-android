@@ -64,7 +64,7 @@ jobs:
           fi
 
           IS_PRERELEASE="false"
-          if echo "$TAG_NAME" | grep -qiE '-(alpha|beta|rc)'; then
+          if echo "$TAG_NAME" | grep -qiE -- '-(alpha|beta|rc)'; then
             IS_PRERELEASE="true"
           fi
 
