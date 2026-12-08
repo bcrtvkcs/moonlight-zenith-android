@@ -403,4 +403,12 @@
     <string name="audio_output_host">PC (Host)</string>
     <string name="audio_output_both">This device + PC</string>
     <string name="audio_output_none">None (Muted)</string>
+    <string name="title_pip_controls">Picture-in-Picture media controls</string>
+    <string name="summary_pip_controls">Send Windows media keys from the PiP window without interfering with system media sessions</string>
+    <string name="pip_controls_track">Play/Pause &amp; Previous/Next Track</string>
+    <string name="pip_controls_play_pause">Play/Pause only</string>
+    <string name="pip_controls_none">Off (Observer only)</string>
+    <string name="pip_action_play_pause">Play / Pause</string>
+    <string name="pip_action_prev_track">Previous Track</string>
+    <string name="pip_action_next_track">Next Track</string>
 </resources>

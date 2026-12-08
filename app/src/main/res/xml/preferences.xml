@@ -402,6 +402,14 @@
             android:title="@string/title_checkbox_enable_pip"
             android:summary="@string/summary_checkbox_enable_pip"
             android:defaultValue="false" />
+        <com.limelight.preferences.M3ListPreference
+            android:key="list_pip_controls"
+            android:dependency="checkbox_enable_pip"
+            android:title="@string/title_pip_controls"
+            android:summary="@string/summary_pip_controls"
+            android:entries="@array/pip_controls_names"
+            android:entryValues="@array/pip_controls_values"
+            android:defaultValue="track" />
     </com.limelight.preferences.M3PreferenceCategory>
 
     <com.limelight.preferences.M3PreferenceCategory

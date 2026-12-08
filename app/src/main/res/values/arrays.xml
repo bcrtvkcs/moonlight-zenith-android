@@ -242,4 +242,14 @@
         <item>crimson</item>
         <item>none</item>
     </string-array>
+    <string-array name="pip_controls_names">
+        <item>@string/pip_controls_track</item>
+        <item>@string/pip_controls_play_pause</item>
+        <item>@string/pip_controls_none</item>
+    </string-array>
+    <string-array name="pip_controls_values" translatable="false">
+        <item>track</item>
+        <item>play_pause</item>
+        <item>none</item>
+    </string-array>
 </resources>

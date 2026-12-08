@@ -1341,6 +1341,10 @@ public class StreamSettings extends AppCompatActivity {
                     getActivity().getPackageManager().hasSystemFeature("com.amazon.software.fireos")) {
                 PreferenceCategory category =
                         (PreferenceCategory) findPreference("category_ui_settings");
+                Preference pipControlsPref = findPreference("list_pip_controls");
+                if (pipControlsPref != null) {
+                    category.removePreference(pipControlsPref);
+                }
                 category.removePreference(findPreference("checkbox_enable_pip"));
             }
 

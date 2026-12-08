@@ -374,4 +374,12 @@
     <string name="audio_output_host">Bilgisayar (Host)</string>
     <string name="audio_output_both">Bu cihaz + Bilgisayar</string>
     <string name="audio_output_none">Hiçbiri (Sessiz)</string>
+    <string name="title_pip_controls">Resim İçinde Resim medya kontrolleri</string>
+    <string name="summary_pip_controls">Sistem medya oturumlarıyla çakışmadan PiP penceresinden Windows medya tuşları gönderir</string>
+    <string name="pip_controls_track">Oynat/Duraklat ve Önceki/Sonraki</string>
+    <string name="pip_controls_play_pause">Sadece Oynat/Duraklat</string>
+    <string name="pip_controls_none">Kapalı (Sadece gözlemci)</string>
+    <string name="pip_action_play_pause">Oynat / Duraklat</string>
+    <string name="pip_action_prev_track">Önceki Parça</string>
+    <string name="pip_action_next_track">Sonraki Parça</string>
 </resources>

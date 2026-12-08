@@ -4,6 +4,19 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.1.3-rc1-zenith] - 2026-12-08
+
+### 🎬 Picture-in-Picture (PiP) Windows Media Controls (Pre-Release)
+- **Feat (Isolated PiP Media Action Buttons):**
+  - Added configurable Windows media control buttons directly to the Android Picture-in-Picture (PiP) overlay via `PictureInPictureParams.Builder.setActions(...)` (`Game.java`, `KeyboardTranslator.java`), sending standard global Windows virtual keys (`VK_MEDIA_PLAY_PAUSE`, `VK_MEDIA_PREV_TRACK`, `VK_MEDIA_NEXT_TRACK`) over the Moonlight input stream.
+  - Added **Picture-in-Picture media controls** (`list_pip_controls`) under **UI Settings** (dependent on PiP mode) with three options:
+    - **Play/Pause & Previous/Next Track** *(Default)*
+    - **Play/Pause only**
+    - **Off (Observer only)**
+  - **Zero KDE Connect / System MediaSession Conflict:** Uses only package-scoped `PendingIntent` + non-exported dynamic `BroadcastReceiver` (`RECEIVER_NOT_EXPORTED` on Android 13+) without creating a `MediaSession`, modifying `AudioFocus`, or intercepting hardware `KEYCODE_MEDIA_*` events.
+
+---
+
 ## [v3.1.2-zenith] - 2026-12-04
 
 ### 🐛 Pairing PIN Dialog Stability, Stale Session Recovery & Dialog Thread Safety

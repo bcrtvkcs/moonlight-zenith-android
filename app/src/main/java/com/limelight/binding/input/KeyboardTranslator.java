@@ -56,6 +56,13 @@ public class KeyboardTranslator implements InputManager.InputDeviceListener {
     public static final int VK_BACK_QUOTE = 192;
     public static final int VK_QUOTE = 222;
     public static final int VK_PAUSE = 19;
+    public static final int VK_MEDIA_NEXT_TRACK = 0xB0;
+    public static final int VK_MEDIA_PREV_TRACK = 0xB1;
+    public static final int VK_MEDIA_PLAY_PAUSE = 0xB3;
+
+    public static short toGfeKeyCode(int vk) {
+        return (short) ((KEY_PREFIX << 8) | (vk & 0xFF));
+    }
 
     private static class KeyboardMapping {
         private final InputDevice device;

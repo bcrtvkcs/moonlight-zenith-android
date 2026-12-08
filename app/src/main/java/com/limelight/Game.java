@@ -43,11 +43,15 @@ import com.limelight.utils.UiHelper;
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.app.PictureInPictureParams;
+import android.app.RemoteAction;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -55,6 +59,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.graphics.drawable.Icon;
 import android.hardware.input.InputManager;
 import android.media.AudioManager;
 import android.net.ConnectivityManager;
@@ -92,6 +97,9 @@ import java.lang.reflect.Method;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 
 import kotlin.Unit;
@@ -119,6 +127,43 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     private static final int STYLUS_UP_DEAD_ZONE_RADIUS = 50;
 
     private static final int THREE_FINGER_TAP_THRESHOLD = 300;
+
+    private static final String ACTION_PIP_PLAY_PAUSE = "com.limelight.action.PIP_PLAY_PAUSE";
+    private static final String ACTION_PIP_PREV_TRACK = "com.limelight.action.PIP_PREV_TRACK";
+    private static final String ACTION_PIP_NEXT_TRACK = "com.limelight.action.PIP_NEXT_TRACK";
+    private static final int PIP_REQUEST_PLAY_PAUSE = 1001;
+    private static final int PIP_REQUEST_PREV_TRACK = 1002;
+    private static final int PIP_REQUEST_NEXT_TRACK = 1003;
+    private static final long PIP_KEY_RELEASE_DELAY_MS = 35L;
+
+    private final Handler pipActionHandler = new Handler(Looper.getMainLooper());
+    private boolean pipActionReceiverRegistered = false;
+    private final BroadcastReceiver pipActionReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || intent.getAction() == null) {
+                return;
+            }
+            if (!connected || conn == null) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isInPictureInPictureMode()) {
+                return;
+            }
+
+            switch (intent.getAction()) {
+                case ACTION_PIP_PLAY_PAUSE:
+                    sendPipMediaKey(KeyboardTranslator.VK_MEDIA_PLAY_PAUSE);
+                    break;
+                case ACTION_PIP_PREV_TRACK:
+                    sendPipMediaKey(KeyboardTranslator.VK_MEDIA_PREV_TRACK);
+                    break;
+                case ACTION_PIP_NEXT_TRACK:
+                    sendPipMediaKey(KeyboardTranslator.VK_MEDIA_NEXT_TRACK);
+                    break;
+            }
+        }
+    };
 
     private ControllerHandler controllerHandler;
     private KeyboardTranslator keyboardTranslator;
@@ -259,6 +304,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         // Read the stream preferences
         prefConfig = PreferenceConfiguration.readPreferences(this);
         tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
+        registerPipActionReceiver();
 
         // Enter landscape unless we're on a square screen
         setPreferredOrientationForCurrentDisplay();
@@ -743,6 +789,120 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         }
     }
 
+    private boolean hasPipMediaActions() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || prefConfig == null || !prefConfig.enablePip) {
+            return false;
+        }
+        return PreferenceConfiguration.PIP_CONTROLS_PLAY_PAUSE.equals(prefConfig.pipControls)
+                || PreferenceConfiguration.PIP_CONTROLS_TRACK.equals(prefConfig.pipControls);
+    }
+
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private void registerPipActionReceiver() {
+        if (pipActionReceiverRegistered || !hasPipMediaActions()) {
+            return;
+        }
+
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(ACTION_PIP_PLAY_PAUSE);
+        filter.addAction(ACTION_PIP_PREV_TRACK);
+        filter.addAction(ACTION_PIP_NEXT_TRACK);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(pipActionReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(pipActionReceiver, filter);
+        }
+        pipActionReceiverRegistered = true;
+    }
+
+    private void unregisterPipActionReceiver() {
+        pipActionHandler.removeCallbacksAndMessages(null);
+        if (pipActionReceiverRegistered) {
+            try {
+                unregisterReceiver(pipActionReceiver);
+            } catch (IllegalArgumentException ignored) {
+            }
+            pipActionReceiverRegistered = false;
+        }
+    }
+
+    private void sendPipMediaKey(int vkCode) {
+        final NvConnection activeConn = conn;
+        if (!connected || activeConn == null) {
+            return;
+        }
+
+        final short gfeKeyCode = KeyboardTranslator.toGfeKeyCode(vkCode);
+        activeConn.sendKeyboardInput(gfeKeyCode, KeyboardPacket.KEY_DOWN, (byte) 0, (byte) 0);
+        pipActionHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (connected && conn == activeConn) {
+                    activeConn.sendKeyboardInput(gfeKeyCode, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
+                }
+            }
+        }, PIP_KEY_RELEASE_DELAY_MS);
+    }
+
+    @TargetApi(Build.VERSION_CODES.O)
+    private RemoteAction buildPipRemoteAction(int iconResId, int labelResId, String action, int requestCode) {
+        Intent intent = new Intent(action);
+        intent.setPackage(getPackageName());
+
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+
+        PendingIntent pendingIntent = PendingIntent.getBroadcast(this, requestCode, intent, flags);
+        String label = getString(labelResId);
+        return new RemoteAction(
+                Icon.createWithResource(this, iconResId),
+                label,
+                label,
+                pendingIntent);
+    }
+
+    @TargetApi(Build.VERSION_CODES.O)
+    private List<RemoteAction> buildPipActions() {
+        if (!hasPipMediaActions()) {
+            return Collections.emptyList();
+        }
+
+        int maxActions = getMaxNumPictureInPictureActions();
+        if (maxActions <= 0) {
+            return Collections.emptyList();
+        }
+
+        List<RemoteAction> actions = new ArrayList<>(3);
+        if (PreferenceConfiguration.PIP_CONTROLS_TRACK.equals(prefConfig.pipControls) && maxActions >= 3) {
+            actions.add(buildPipRemoteAction(
+                    R.drawable.ic_pip_skip_previous,
+                    R.string.pip_action_prev_track,
+                    ACTION_PIP_PREV_TRACK,
+                    PIP_REQUEST_PREV_TRACK));
+            actions.add(buildPipRemoteAction(
+                    R.drawable.ic_pip_play_pause,
+                    R.string.pip_action_play_pause,
+                    ACTION_PIP_PLAY_PAUSE,
+                    PIP_REQUEST_PLAY_PAUSE));
+            actions.add(buildPipRemoteAction(
+                    R.drawable.ic_pip_skip_next,
+                    R.string.pip_action_next_track,
+                    ACTION_PIP_NEXT_TRACK,
+                    PIP_REQUEST_NEXT_TRACK));
+        } else {
+            actions.add(buildPipRemoteAction(
+                    R.drawable.ic_pip_play_pause,
+                    R.string.pip_action_play_pause,
+                    ACTION_PIP_PLAY_PAUSE,
+                    PIP_REQUEST_PLAY_PAUSE));
+        }
+
+        return actions;
+    }
+
     @TargetApi(Build.VERSION_CODES.O)
     private PictureInPictureParams getPictureInPictureParams(boolean autoEnter) {
         PictureInPictureParams.Builder builder =
@@ -750,7 +910,8 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                         .setAspectRatio(new Rational(prefConfig.width, prefConfig.height))
                         .setSourceRectHint(new Rect(
                                 streamView.getLeft(), streamView.getTop(),
-                                streamView.getRight(), streamView.getBottom()));
+                                streamView.getRight(), streamView.getBottom()))
+                        .setActions(buildPipActions());
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(autoEnter);
@@ -1174,6 +1335,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         if (nativeTouchHandler != null) {
             nativeTouchHandler.removeCallbacksAndMessages(null);
         }
+        unregisterPipActionReceiver();
     }
 
     @Override
@@ -2597,6 +2759,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     }
 
     private void stopConnection() {
+        pipActionHandler.removeCallbacksAndMessages(null);
         if (connecting || connected) {
             connecting = connected = false;
             updatePipAutoEnter();
