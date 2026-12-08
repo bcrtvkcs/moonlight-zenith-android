@@ -834,12 +834,17 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         }
 
         final short gfeKeyCode = KeyboardTranslator.toGfeKeyCode(vkCode);
-        activeConn.sendKeyboardInput(gfeKeyCode, KeyboardPacket.KEY_DOWN, (byte) 0, (byte) 0);
+        // Media keys must not be treated as US-layout normalized keys: Sunshine would turn
+        // them into non-extended scancodes (typing Q/G/P instead of controlling media).
+        // Sunshine v2026.914 and older also needs "Always Send Scancodes" disabled.
+        activeConn.sendKeyboardInput(gfeKeyCode, KeyboardPacket.KEY_DOWN, (byte) 0,
+                MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
         pipActionHandler.postDelayed(new Runnable() {
             @Override
             public void run() {
                 if (connected && conn == activeConn) {
-                    activeConn.sendKeyboardInput(gfeKeyCode, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
+                    activeConn.sendKeyboardInput(gfeKeyCode, KeyboardPacket.KEY_UP, (byte) 0,
+                            MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
                 }
             }
         }, PIP_KEY_RELEASE_DELAY_MS);

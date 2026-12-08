@@ -4,6 +4,17 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.1.3-rc2-zenith] - 2026-12-09
+
+### 🐛 PiP Media Buttons Typing Letters on Sunshine Hosts (Pre-Release)
+- **Fix (PiP Media Keys):**
+  - PiP media buttons are now sent with `SS_KBE_FLAG_NON_NORMALIZED` (`Game.java`), so Sunshine no longer maps them through its US-layout scancode table, which typed `Q` / `G` / `P` instead of controlling media.
+- **Host requirements:**
+  - **Sunshine v2026.914.233613 and older:** disable **Always Send Scancodes** (Web UI → Configuration → Input). The setting is host-wide and also affects other keys a client sends as non-normalized.
+  - **Sunshine v2026.1207.215152 (pre-release) and newer:** no host setting change should be needed.
+
+---
+
 ## [v3.1.3-rc1-zenith] - 2026-12-08
 
 ### 🎬 Picture-in-Picture (PiP) Windows Media Controls (Pre-Release)
