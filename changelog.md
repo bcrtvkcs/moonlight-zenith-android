@@ -4,6 +4,18 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.1.3.1-zenith] - 2026-12-09
+
+### 📦 Stable Download Links for Release APKs
+- **Chore (Version-less APK Asset Names):**
+  - Release APKs are now named `Moonlight-Zenith-nonRoot-release.apk` and `Moonlight-Zenith-root-release.apk` (no version in the file name), so third-party stores can use a permanent link that always serves the newest stable release:
+    - `https://github.com/bcrtvkcs/moonlight-zenith-android/releases/latest/download/Moonlight-Zenith-nonRoot-release.apk`
+    - `https://github.com/bcrtvkcs/moonlight-zenith-android/releases/latest/download/Moonlight-Zenith-root-release.apk`
+  - Pre-releases (`-alpha`, `-beta`, `-rc`) are not served by `releases/latest`.
+- No app code changes compared to v3.1.3-zenith.
+
+---
+
 ## [v3.1.3-zenith] - 2026-12-09
 
 ### 🎬 Picture-in-Picture (PiP) Windows Media Controls

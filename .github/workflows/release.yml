@@ -129,8 +129,10 @@ jobs:
             exit 1
           fi
 
-          OUT_NONROOT="$OUT_DIR/Moonlight-Zenith-${TAG_NAME}-nonRoot-release.apk"
-          OUT_ROOT="$OUT_DIR/Moonlight-Zenith-${TAG_NAME}-root-release.apk"
+          # Version-less asset names keep https://github.com/<repo>/releases/latest/download/<name>
+          # a stable permalink to the newest stable release.
+          OUT_NONROOT="$OUT_DIR/Moonlight-Zenith-nonRoot-release.apk"
+          OUT_ROOT="$OUT_DIR/Moonlight-Zenith-root-release.apk"
 
           cp "$NONROOT_APK" "$OUT_NONROOT"
           cp "$ROOT_APK" "$OUT_ROOT"
