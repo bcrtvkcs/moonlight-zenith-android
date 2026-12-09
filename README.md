@@ -62,7 +62,7 @@
 ---
 
 ## 🙏 Credits
-- Enhanced and modernized by [Google Antigravity](https://antigravity.google) in collaboration with [me](https://github.com/bcrtvkcs).
+- Enhanced and modernized by me in collaboration with [Google Antigravity](https://antigravity.google).
 - Based on the open-source work of the original [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) team.
 - Special thanks to:
   - [Kyant0 / AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) for the Liquid Glass backdrop engine.
