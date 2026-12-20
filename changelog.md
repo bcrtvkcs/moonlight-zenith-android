@@ -4,6 +4,26 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [Unreleased] - 2026-12-20
+
+### 🔄 Upstream Synchronization (`moonlight-android` up to `10ce79fc`)
+Merged all 21 upstream commits from [moonlight-stream/moonlight-android](https://github.com/moonlight-stream/moonlight-android) (`4fe4082b`, up to `10ce79fc`) while preserving all Zenith features:
+- **Native Core, Pairing & Crypto Migration (`moonlight-common-c` `874ac95` → `97dd7dd`):**
+  - Updated `moonlight-common-c` (and nested `enet` / `nanors` submodules) with frame drop / RFI / IDR fixes, C11 atomic and data-race fixes, RTSP/STUN validation fixes, and jumbo control packet support.
+  - Migrated host pairing, PIN generation, and client keypair generation to `moonlight-common-c` native APIs (`MoonBridge.java`, `simplejni.c`, `PairingManager.java`, `AndroidCryptoProvider.java`), removing **BouncyCastle** completely for a smaller APK and cleaner ProGuard rules.
+  - Now reports the device model (`Build.MODEL`) as the client name during pairing instead of `"roth"`, and defaults newly generated client certificates to **RSA 4096** (existing paired keys are preserved).
+  - Preserved Zenith's active pairing cancellation (`NvHTTP.cancelActivePairing()` on `/pair`) and one-shot `/unpair` + retry recovery for stale Sunshine/Apollo pairing sessions.
+- **Stability & Modern Android APIs:**
+  - Migrated Picture-in-Picture (PiP) overlay handling in `Game.java` from `onConfigurationChanged()` to modern `onPictureInPictureModeChanged()` and Android 15+ `onPictureInPictureUiStateChanged()` callbacks, preserving Zenith's floating button visibility, OSC state, and PiP Windows media controls.
+  - Added `isFinishing()` / `isDestroyed()` and `IllegalArgumentException` guards in `updatePipAutoEnter()`, null checks for early `onCreate()` exits in `Game.java`, and `RuntimeException` handling when updating controller LEDs (`ControllerHandler.java`).
+  - Replaced deprecated `getDefaultDisplay()` calls with `UiHelper.getDisplay(Context)` (`Context.getDisplay()` on Android 11+) across `Game.java`, `ControllerHandler.java`, `MediaCodecDecoderRenderer.java`, and `StreamSettings.java`.
+  - Moved `ShortcutManager` and TV channel operations in `ShortcutHelper.java` onto a background `Executor` to prevent main-thread ANRs, updating both pinned-shortcut call sites in `AppView.java`.
+- **Build & Dependencies:**
+  - Switched prebuilt native dependencies (`openssl`, `opus`, `libexpat`) to Gradle's automatic `setupDeps` download task (`moonlight-stream/moonlight-mobile-deps` `v1`) and removed committed native binaries/headers from the repository.
+  - Updated AGP to `9.5.3`, Gradle wrapper to `9.9.4`, OkHttp to `5.5.1`, and jMDNS to `3.6.5`.
+
+---
+
 ## [v3.1.3.1-zenith] - 2026-12-09
 
 ### 📦 Stable Download Links for Release APKs
