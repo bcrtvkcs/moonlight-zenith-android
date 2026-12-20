@@ -15,6 +15,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.LocaleList;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -99,6 +100,15 @@ public class UiHelper {
             if (contentView != null) {
                 contentView.setBackgroundColor(Color.TRANSPARENT);
             }
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    public static Display getDisplay(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return context.getDisplay();
+        } else {
+            return ((WindowManager) context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay();
         }
     }
 

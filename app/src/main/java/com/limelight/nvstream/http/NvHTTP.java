@@ -12,6 +12,7 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.Proxy;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyManagementException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
@@ -55,8 +56,10 @@ import com.limelight.nvstream.jni.MoonBridge;
 import okhttp3.Call;
 import okhttp3.ConnectionPool;
 import okhttp3.HttpUrl;
+import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
+import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
@@ -103,6 +106,14 @@ public class NvHTTP {
 
     void setServerCert(X509Certificate serverCert) {
         this.serverCert = serverCert;
+    }
+
+    String getUniqueId() {
+        return uniqueId;
+    }
+
+    X509Certificate getServerCert() {
+        return serverCert;
     }
 
     private static X509TrustManager getDefaultTrustManager() {
@@ -443,15 +454,30 @@ public class NvHTTP {
     // The initial pair query does require outside action (user entering a PIN) but subsequent pairing
     // queries do not.
     private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl baseUrl, String path, String query) throws IOException {
-        HttpUrl completeUrl = getCompleteUrl(baseUrl, path, query);
-        Request request = new Request.Builder().url(completeUrl).get().build();
+        return openHttpConnection(client, getCompleteUrl(baseUrl, path, query), (byte[]) null, null);
+    }
+
+    private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl completeUrl, byte[] postBody, String contentType) throws IOException {
+        Request.Builder requestBuilder = new Request.Builder().url(completeUrl);
+        if (postBody != null) {
+            MediaType mediaType = (contentType != null && !contentType.isEmpty()) ? MediaType.parse(contentType) : null;
+            requestBuilder.post(RequestBody.create(postBody, mediaType));
+        }
+        else {
+            requestBuilder.get();
+        }
+        Request request = requestBuilder.build();
         Call call = performAndroidTlsHack(client).newCall(request);
-        boolean isPairRequest = "pair".equals(path);
+        boolean isPairRequest = "/pair".equals(completeUrl.encodedPath());
         if (isPairRequest) {
             if (pairingCancelled) {
                 throw new IOException("Pairing cancelled");
             }
             activePairingCall = call;
+            if (pairingCancelled) {
+                activePairingCall = null;
+                throw new IOException("Pairing cancelled");
+            }
         }
         Response response;
         try {
@@ -478,6 +504,40 @@ public class NvHTTP {
         }
         else {
             throw new HostHttpResponseException(response.code(), response.message());
+        }
+    }
+
+    byte[] openHttpConnectionToByteArray(boolean useHttps, String path, String query, byte[] postBody, String contentType, long timeoutMs) throws IOException {
+        HttpUrl baseUrl = useHttps ? getHttpsUrl(true) : baseUrlHttp;
+        HttpUrl.Builder urlBuilder = baseUrl.newBuilder();
+        if (path != null && !path.isEmpty()) {
+            urlBuilder.encodedPath(path.startsWith("/") ? path : "/" + path);
+        }
+        if (query != null && !query.isEmpty()) {
+            urlBuilder.encodedQuery(query);
+        }
+        HttpUrl completeUrl = urlBuilder.build();
+
+        OkHttpClient client = (timeoutMs == 0)
+                ? httpClientLongConnectNoReadTimeout
+                : httpClientLongConnectTimeout.newBuilder().readTimeout(timeoutMs, TimeUnit.MILLISECONDS).build();
+
+        boolean isServerInfo = "/serverinfo".equals(path) || "serverinfo".equals(path);
+        try (ResponseBody resp = openHttpConnection(client, completeUrl, postBody, contentType)) {
+            byte[] respBytes = resp.bytes();
+
+            if (verbose && !isServerInfo) {
+                LimeLog.info(completeUrl + " -> " + new String(respBytes, StandardCharsets.UTF_8));
+            }
+
+            return respBytes;
+        } catch (IOException e) {
+            if (verbose && !isServerInfo) {
+                LimeLog.warning(completeUrl + " -> " + e.getMessage());
+                e.printStackTrace();
+            }
+
+            throw e;
         }
     }
 
@@ -732,16 +792,6 @@ public class NvHTTP {
                 return getAppListByReader(new InputStreamReader(resp.byteStream()));
             }
         }
-    }
-
-    String executePairingCommand(String additionalArguments, boolean enableReadTimeout) throws HostHttpResponseException, IOException {
-        return openHttpConnectionToString(enableReadTimeout ? httpClientLongConnectTimeout : httpClientLongConnectNoReadTimeout,
-                baseUrlHttp, "pair", "devicename=roth&updateState=1&" + additionalArguments);
-    }
-
-    String executePairingChallenge() throws HostHttpResponseException, IOException {
-        return openHttpConnectionToString(httpClientLongConnectTimeout, getHttpsUrl(true),
-                "pair", "devicename=roth&updateState=1&phrase=pairchallenge");
     }
 
     public void unpair() throws IOException {

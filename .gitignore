@@ -47,7 +47,9 @@ app/.externalNativeBuild/
 
 # NDK stuff
 .cxx/
-app/src/main/jni/moonlight-core/Build.txt
+
+# Prebuilt dependencies
+libs/
 
 # sign
 sign.jks
