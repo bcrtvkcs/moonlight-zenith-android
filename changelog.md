@@ -4,7 +4,7 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
-## [Unreleased] - 2026-12-20
+## [v3.1.4-zenith] - 2026-12-20
 
 ### 🔄 Upstream Synchronization (`moonlight-android` up to `10ce79fc`)
 Merged all 21 upstream commits from [moonlight-stream/moonlight-android](https://github.com/moonlight-stream/moonlight-android) (`4fe4082b`, up to `10ce79fc`) while preserving all Zenith features:
