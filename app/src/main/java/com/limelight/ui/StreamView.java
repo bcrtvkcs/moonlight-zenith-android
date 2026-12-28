@@ -15,6 +15,7 @@ import android.view.inputmethod.InputMethodManager;
 
 import com.limelight.LimeLog;
 import com.limelight.binding.input.StreamInputConnection;
+import com.limelight.binding.input.StreamTextEngine;
 import com.limelight.preferences.PreferenceConfiguration;
 
 public class StreamView extends SurfaceView {
