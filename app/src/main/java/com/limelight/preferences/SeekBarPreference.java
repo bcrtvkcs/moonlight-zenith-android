@@ -68,6 +68,7 @@ public class SeekBarPreference extends DialogPreference
         stepSize = attrs.getAttributeIntValue(SEEKBAR_SCHEMA_URL, "step", 1);
         divisor = attrs.getAttributeIntValue(SEEKBAR_SCHEMA_URL, "divisor", 1);
         keyStepSize = attrs.getAttributeIntValue(SEEKBAR_SCHEMA_URL, "keyStep", 0);
+        currentValue = defaultValue;
     }
 
     private String formatValueText(int value) {
@@ -179,10 +180,10 @@ public class SeekBarPreference extends DialogPreference
     {
         super.onSetInitialValue(restore, defaultValue);
         if (restore) {
-            currentValue = shouldPersist() ? getPersistedInt(this.defaultValue) : 0;
+            currentValue = shouldPersist() ? getPersistedInt(this.defaultValue) : this.defaultValue;
         }
         else {
-            currentValue = (Integer) defaultValue;
+            currentValue = defaultValue instanceof Integer ? (Integer) defaultValue : this.defaultValue;
         }
     }
 
@@ -240,6 +241,9 @@ public class SeekBarPreference extends DialogPreference
     }
 
     public int getProgress() {
+        if (shouldPersist() && getSharedPreferences() != null) {
+            currentValue = getPersistedInt(defaultValue);
+        }
         return currentValue;
     }
 

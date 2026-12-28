@@ -145,6 +145,13 @@
     <string name="title_checkbox_usb_bind_all">Xbox doğal oyun kumanda desteğini geçersiz kıl</string>
     <string name="summary_checkbox_mouse_emulation">Başlat düğmesine uzun süre basmak oyun kumandasını fare moduna geçirir</string>
     <string name="summary_checkbox_mouse_nav_buttons">Bu seçeneği etkinleştirmek bazı hatalı cihazlarda sağ tıklamayı bozabilir</string>
+    <string name="suffix_mouse_speed">x</string>
+    <string name="title_seekbar_touch_mouse_speed">Dokunmatik trackpad fare hızı</string>
+    <string name="summary_seekbar_touch_mouse_speed">Dokunmatik trackpad modu için göreli imleç hızı. 1.0x, ekrandaki parmak hareketiyle birebir (1:1) eşleşir.</string>
+    <string name="title_seekbar_physical_mouse_speed">Fiziksel fare hızı</string>
+    <string name="summary_seekbar_physical_mouse_speed">Yakalanan USB/Bluetooth fare ve dokunmatik yüzeyler için göreli hız çarpanı. 1.0x varsayılan birebir hızdır.</string>
+    <string name="title_seekbar_gamepad_mouse_speed">Oyun kumandası fare hızı</string>
+    <string name="summary_seekbar_gamepad_mouse_speed">Oyun kumandası fare taklidi modu için göreli imleç hız çarpanı. 1.0x varsayılan hızdır.</string>
     <string name="title_checkbox_flip_face_buttons">Yüzey düğmelerini çevir</string>
     <string name="title_checkbox_absolute_mouse_mode">Uzak masaüstü fare modu</string>
     <string name="error_404">GFE bir HTTP 404 hatası bildirdi. Bilgisayarınızın desteklenen bir GPU çalıştırdığından emin olun. Uzak masaüstü yazılımı kullanmak da bu hataya neden olabilir. Cihazınızı yeniden başlatmayı veya GFE\'yi yeniden yüklemeyi deneyin.</string>

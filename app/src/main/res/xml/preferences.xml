@@ -184,6 +184,39 @@
             android:title="@string/title_checkbox_mouse_nav_buttons"
             android:summary="@string/summary_checkbox_mouse_nav_buttons"
             android:defaultValue="false" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_touch_mouse_speed"
+            android:dialogMessage="@string/summary_seekbar_touch_mouse_speed"
+            seekbar:min="2"
+            android:max="30"
+            seekbar:step="1"
+            seekbar:divisor="10"
+            android:defaultValue="10"
+            android:summary="@string/summary_seekbar_touch_mouse_speed"
+            android:text="@string/suffix_mouse_speed"
+            android:title="@string/title_seekbar_touch_mouse_speed" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_physical_mouse_speed"
+            android:dialogMessage="@string/summary_seekbar_physical_mouse_speed"
+            seekbar:min="2"
+            android:max="30"
+            seekbar:step="1"
+            seekbar:divisor="10"
+            android:defaultValue="10"
+            android:summary="@string/summary_seekbar_physical_mouse_speed"
+            android:text="@string/suffix_mouse_speed"
+            android:title="@string/title_seekbar_physical_mouse_speed" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_gamepad_mouse_speed"
+            android:dialogMessage="@string/summary_seekbar_gamepad_mouse_speed"
+            seekbar:min="2"
+            android:max="30"
+            seekbar:step="1"
+            seekbar:divisor="10"
+            android:defaultValue="10"
+            android:summary="@string/summary_seekbar_gamepad_mouse_speed"
+            android:text="@string/suffix_mouse_speed"
+            android:title="@string/title_seekbar_gamepad_mouse_speed" />
         <com.limelight.preferences.M3ListPreference
             android:key="list_host_keyboard_layout"
             android:title="@string/title_list_host_keyboard_layout"

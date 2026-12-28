@@ -7,6 +7,7 @@ import android.os.Build;
 import android.preference.PreferenceManager;
 import android.view.Display;
 
+import com.limelight.binding.input.MouseSpeedScaler;
 import com.limelight.nvstream.jni.MoonBridge;
 
 public class PreferenceConfiguration {
@@ -109,6 +110,9 @@ public class PreferenceConfiguration {
     private static final String VIBRATE_FALLBACK_STRENGTH_PREF_STRING = "seekbar_vibrate_fallback_strength";
     private static final String FLIP_FACE_BUTTONS_PREF_STRING = "checkbox_flip_face_buttons";
     private static final String TOUCHSCREEN_TRACKPAD_PREF_STRING = "checkbox_touchscreen_trackpad";
+    public static final String TOUCH_MOUSE_SPEED_PREF_STRING = "seekbar_touch_mouse_speed";
+    public static final String PHYSICAL_MOUSE_SPEED_PREF_STRING = "seekbar_physical_mouse_speed";
+    public static final String GAMEPAD_MOUSE_SPEED_PREF_STRING = "seekbar_gamepad_mouse_speed";
     private static final String LATENCY_TOAST_PREF_STRING = "checkbox_enable_post_stream_toast";
     private static final String FRAME_PACING_PREF_STRING = "frame_pacing";
     public static final String ABSOLUTE_MOUSE_MODE_PREF_STRING = "checkbox_absolute_mouse_mode";
@@ -158,6 +162,7 @@ public class PreferenceConfiguration {
     private static final int DEFAULT_VIBRATE_FALLBACK_STRENGTH = 100;
     private static final boolean DEFAULT_FLIP_FACE_BUTTONS = false;
     private static final boolean DEFAULT_TOUCHSCREEN_TRACKPAD = true;
+    public static final int DEFAULT_MOUSE_SPEED_TENTHS = MouseSpeedScaler.DEFAULT_SPEED_TENTHS;
     private static final String DEFAULT_AUDIO_CONFIG = "2"; // Stereo
     private static final boolean DEFAULT_LATENCY_TOAST = false;
     private static final String DEFAULT_FRAME_PACING = "latency";
@@ -228,6 +233,9 @@ public class PreferenceConfiguration {
     public boolean nativeTouchLongPress;
     public int nativeTouchLongPressDuration;
     public boolean touchscreenTrackpad;
+    public int touchMouseSpeedTenths;
+    public int physicalMouseSpeedTenths;
+    public int gamepadMouseSpeedTenths;
     public MoonBridge.AudioConfiguration audioConfiguration;
     public int framePacing;
     public boolean absoluteMouseMode;
@@ -237,6 +245,18 @@ public class PreferenceConfiguration {
     public boolean gamepadMotionSensors;
     public boolean gamepadTouchpadAsMouse;
     public boolean gamepadMotionSensorsFallbackToDevice;
+
+    public double getTouchMouseSpeedMultiplier() {
+        return MouseSpeedScaler.multiplierFromTenths(touchMouseSpeedTenths);
+    }
+
+    public double getPhysicalMouseSpeedMultiplier() {
+        return MouseSpeedScaler.multiplierFromTenths(physicalMouseSpeedTenths);
+    }
+
+    public double getGamepadMouseSpeedMultiplier() {
+        return MouseSpeedScaler.multiplierFromTenths(gamepadMouseSpeedTenths);
+    }
 
     public static boolean isNativeResolution(int width, int height) {
         // It's not a native resolution if it matches an existing resolution option
@@ -717,6 +737,9 @@ public class PreferenceConfiguration {
         config.nativeTouchLongPress = prefs.getBoolean(NATIVE_TOUCH_LONG_PRESS_PREF_STRING, DEFAULT_NATIVE_TOUCH_LONG_PRESS);
         config.nativeTouchLongPressDuration = Integer.parseInt(prefs.getString(NATIVE_TOUCH_LONG_PRESS_DURATION_PREF_STRING, String.valueOf(DEFAULT_NATIVE_TOUCH_LONG_PRESS_DURATION)));
         config.touchscreenTrackpad = prefs.getBoolean(TOUCHSCREEN_TRACKPAD_PREF_STRING, DEFAULT_TOUCHSCREEN_TRACKPAD);
+        config.touchMouseSpeedTenths = prefs.getInt(TOUCH_MOUSE_SPEED_PREF_STRING, DEFAULT_MOUSE_SPEED_TENTHS);
+        config.physicalMouseSpeedTenths = prefs.getInt(PHYSICAL_MOUSE_SPEED_PREF_STRING, DEFAULT_MOUSE_SPEED_TENTHS);
+        config.gamepadMouseSpeedTenths = prefs.getInt(GAMEPAD_MOUSE_SPEED_PREF_STRING, DEFAULT_MOUSE_SPEED_TENTHS);
         config.enableLatencyToast = prefs.getBoolean(LATENCY_TOAST_PREF_STRING, DEFAULT_LATENCY_TOAST);
         config.absoluteMouseMode = prefs.getBoolean(ABSOLUTE_MOUSE_MODE_PREF_STRING, DEFAULT_ABSOLUTE_MOUSE_MODE);
         config.enableAudioFx = prefs.getBoolean(ENABLE_AUDIO_FX_PREF_STRING, DEFAULT_ENABLE_AUDIO_FX);

@@ -7,6 +7,7 @@ import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.HostInputDispatcher;
 import com.limelight.binding.input.HostKeyboardLayoutTranslator;
 import com.limelight.binding.input.KeyboardTranslator;
+import com.limelight.binding.input.MouseSpeedScaler;
 import com.limelight.binding.input.StreamInputConnection;
 import com.limelight.binding.input.capture.InputCaptureManager;
 import com.limelight.binding.input.capture.InputCaptureProvider;
@@ -122,8 +123,8 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     private final TouchContext[] touchContextMap = new TouchContext[2];
     private long threeFingerDownTime = 0;
 
-    private static final int REFERENCE_HORIZ_RES = 1280;
-    private static final int REFERENCE_VERT_RES = 720;
+    private final MouseSpeedScaler physicalMouseScaler = new MouseSpeedScaler();
+    private final MouseSpeedScaler evdevMouseScaler = new MouseSpeedScaler();
 
     private static final int STYLUS_DOWN_DEAD_ZONE_DELAY = 100;
     private static final int STYLUS_DOWN_DEAD_ZONE_RADIUS = 20;
@@ -644,7 +645,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 touchContextMap[i] = new AbsoluteTouchContext(conn, i, streamView);
             } else {
                 touchContextMap[i] = new RelativeTouchContext(conn, i,
-                        REFERENCE_HORIZ_RES, REFERENCE_VERT_RES,
+                        prefConfig.width, prefConfig.height,
                         streamView, prefConfig);
             }
         }
@@ -690,7 +691,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                             touchContextMap[i] = new AbsoluteTouchContext(conn, i, streamView);
                         } else {
                             touchContextMap[i] = new RelativeTouchContext(conn, i,
-                                    REFERENCE_HORIZ_RES, REFERENCE_VERT_RES,
+                                    prefConfig.width, prefConfig.height,
                                     streamView, prefConfig);
                         }
                     }
@@ -2991,9 +2992,12 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 // dealing with a stylus without hover support, our position might be
                 // significantly different than before.
                 if (inputCaptureProvider.eventHasRelativeMouseAxes(event)) {
-                    // Send the deltas straight from the motion event
-                    short deltaX = (short) inputCaptureProvider.getRelativeAxisX(event);
-                    short deltaY = (short) inputCaptureProvider.getRelativeAxisY(event);
+                    // Scale relative mouse deltas with fractional remainder accumulation
+                    float rawDeltaX = inputCaptureProvider.getRelativeAxisX(event);
+                    float rawDeltaY = inputCaptureProvider.getRelativeAxisY(event);
+                    double speedMultiplier = prefConfig.getPhysicalMouseSpeedMultiplier();
+                    short deltaX = physicalMouseScaler.scaleX(rawDeltaX, speedMultiplier);
+                    short deltaY = physicalMouseScaler.scaleY(rawDeltaY, speedMultiplier);
 
                     if (deltaX != 0 || deltaY != 0) {
                         if (prefConfig.absoluteMouseMode) {
@@ -3716,7 +3720,12 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
     @Override
     public void mouseMove(int deltaX, int deltaY) {
-        conn.sendMouseMove((short) deltaX, (short) deltaY);
+        double speedMultiplier = prefConfig.getPhysicalMouseSpeedMultiplier();
+        short scaledX = evdevMouseScaler.scaleX(deltaX, speedMultiplier);
+        short scaledY = evdevMouseScaler.scaleY(deltaY, speedMultiplier);
+        if (scaledX != 0 || scaledY != 0) {
+            conn.sendMouseMove(scaledX, scaledY);
+        }
     }
 
     @Override

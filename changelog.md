@@ -4,6 +4,23 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.4.0-zenith] - 2026-12-29
+
+### 🖱️ Independent Mouse Speed Sliders & True 1:1 Touchscreen Trackpad Scaling
+- **Feat & Fix (True 1:1 Default Trackpad Movement — `MouseSpeedScaler` + `RelativeTouchContext`):**
+  - Replaced hardcoded `1280x720` trackpad scaling with true 1:1 on-screen finger-to-cursor mapping at `1.0x` across both **Remote desktop mouse mode** (`sendMouseMoveAsMousePosition` using direct view pixel deltas without the erroneous `1280/viewWidth` shrink) and **Standard relative mouse mode** (scaling by actual stream resolution `prefConfig.width × prefConfig.height` over `streamView` dimensions, eliminating speed distortion on 1080p/1440p/4K and non-16:9 screens).
+  - Added fractional remainder accumulation (`MouseSpeedScaler.java`) to eliminate sub-pixel rounding loss and cumulative drift on high-polling-rate touchscreens and low/fractional multipliers, while isolating 2-finger scrolling on its own `720p`-normalized scaler.
+- **Feat (3 Independent Mouse Speed Sliders in Input Settings — `0.2x` – `3.0x`, `0.1x` step, default `1.0x`):**
+  - **Touchscreen trackpad mouse speed** (`seekbar_touch_mouse_speed`)
+  - **Physical mouse speed** (`seekbar_physical_mouse_speed`, applied to captured USB/Bluetooth mice, hardware touchpads, and root `EvdevListener`)
+  - **Gamepad mouse emulation speed** (`seekbar_gamepad_mouse_speed`, applied in `ControllerHandler` without affecting analog stick scrolling)
+- **Fix (`SeekBarPreference`):**
+  - Initialized `currentValue` from `defaultValue` and resolved persisted values safely in `getProgress()` so newly added slider preferences immediately display `1.0x` on first launch in both Material 3 and Liquid Glass settings screens.
+- **Tests:**
+  - Added `MouseSpeedScalerTest` JVM unit tests covering 1:1 relative & remote-desktop scaling, non-16:9 aspect ratios, fractional accumulation accuracy, reverse-drag zero drift, and overflow clamping.
+
+---
+
 ## [v3.3.0-zenith] - 2026-12-29
 
 ### ⌨️ Smart Keyboard Overhaul, 100K+ Char Incremental Engine & Universal Modifier Support

@@ -129,6 +129,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private boolean stopped = false;
 
     private final PreferenceConfiguration prefConfig;
+    private final MouseSpeedScaler gamepadMouseScaler = new MouseSpeedScaler();
     private short currentControllers, initialControllers;
 
     public ControllerHandler(Activity activityContext, NvConnection conn, GameGestures gestures, PreferenceConfiguration prefConfig) {
@@ -1862,7 +1863,14 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private void sendEmulatedMouseMove(short x, short y) {
         Vector2d vector = convertRawStickAxisToPixelMovement(x, y);
         if (vector.getMagnitude() >= 1) {
-            conn.sendMouseMove((short)vector.getX(), (short)-vector.getY());
+            double speedMultiplier = prefConfig.getGamepadMouseSpeedMultiplier();
+            short deltaX = gamepadMouseScaler.scaleX(vector.getX(), speedMultiplier);
+            short deltaY = gamepadMouseScaler.scaleY(-vector.getY(), speedMultiplier);
+            if (deltaX != 0 || deltaY != 0) {
+                conn.sendMouseMove(deltaX, deltaY);
+            }
+        } else {
+            gamepadMouseScaler.reset();
         }
     }
 
@@ -2928,6 +2936,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         public void toggleMouseEmulation() {
             mainThreadHandler.removeCallbacks(mouseEmulationRunnable);
+            gamepadMouseScaler.reset();
             mouseEmulationActive = !mouseEmulationActive;
             Toast.makeText(activityContext, "Mouse emulation is: " + (mouseEmulationActive ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
 

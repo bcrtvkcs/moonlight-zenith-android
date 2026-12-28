@@ -213,6 +213,13 @@
     <string name="summary_checkbox_absolute_mouse_mode">This can make mouse acceleration behave more naturally for remote desktop usage, but it is incompatible with many games.</string>
     <string name="title_checkbox_mouse_nav_buttons">Enable back and forward mouse buttons</string>
     <string name="summary_checkbox_mouse_nav_buttons">Enabling this option may break right clicking on some buggy devices</string>
+    <string name="suffix_mouse_speed">x</string>
+    <string name="title_seekbar_touch_mouse_speed">Touchscreen trackpad mouse speed</string>
+    <string name="summary_seekbar_touch_mouse_speed">Relative cursor speed for touchscreen trackpad mode. 1.0x matches finger movement 1:1 on screen.</string>
+    <string name="title_seekbar_physical_mouse_speed">Physical mouse speed</string>
+    <string name="summary_seekbar_physical_mouse_speed">Relative speed multiplier for captured USB/Bluetooth mice and hardware touchpads. 1.0x is native 1:1.</string>
+    <string name="title_seekbar_gamepad_mouse_speed">Gamepad mouse emulation speed</string>
+    <string name="summary_seekbar_gamepad_mouse_speed">Relative cursor speed multiplier when using gamepad mouse emulation. 1.0x is default.</string>
 
     <string name="category_on_screen_controls_settings">On-screen Controls Settings</string>
     <string name="title_checkbox_show_onscreen_controls">Show on-screen controls</string>
