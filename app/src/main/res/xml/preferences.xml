@@ -45,6 +45,7 @@
         <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_stretch_video"
             android:title="@string/title_checkbox_stretch_video"
+            android:summary="@string/summary_checkbox_stretch_video"
             android:defaultValue="false" />
         <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_enable_hdr"
@@ -84,6 +85,7 @@
         android:title="@string/category_gamepad_settings">
         <com.limelight.preferences.SeekBarPreference
             android:key="seekbar_deadzone"
+            android:dialogMessage="@string/summary_seekbar_deadzone"
             android:defaultValue="7"
             android:max="20"
             android:summary="@string/summary_seekbar_deadzone"
@@ -118,6 +120,7 @@
         <com.limelight.preferences.SeekBarPreference
             android:key="seekbar_vibrate_fallback_strength"
             android:dependency="checkbox_vibrate_fallback"
+            android:dialogMessage="@string/summary_seekbar_vibrate_fallback_strength"
             android:defaultValue="100"
             android:max="200"
             android:summary="@string/summary_seekbar_vibrate_fallback_strength"
@@ -146,6 +149,18 @@
             android:entries="@array/analog_scrolling_names"
             android:entryValues="@array/analog_scrolling_values"
             android:defaultValue="right" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_gamepad_mouse_speed"
+            android:dependency="checkbox_mouse_emulation"
+            android:dialogMessage="@string/summary_seekbar_gamepad_mouse_speed"
+            seekbar:min="2"
+            android:max="30"
+            seekbar:step="1"
+            seekbar:divisor="10"
+            android:defaultValue="10"
+            android:summary="@string/summary_seekbar_gamepad_mouse_speed"
+            android:text="@string/suffix_mouse_speed"
+            android:title="@string/title_seekbar_gamepad_mouse_speed" />
         <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_gamepad_touchpad_as_mouse"
             android:title="@string/title_checkbox_gamepad_touchpad_as_mouse"
@@ -161,6 +176,17 @@
             android:title="@string/title_checkbox_touchscreen_trackpad"
             android:summary="@string/summary_checkbox_touchscreen_trackpad"
             android:defaultValue="true" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_touch_mouse_speed"
+            android:dialogMessage="@string/summary_seekbar_touch_mouse_speed"
+            seekbar:min="2"
+            android:max="30"
+            seekbar:step="1"
+            seekbar:divisor="10"
+            android:defaultValue="10"
+            android:summary="@string/summary_seekbar_touch_mouse_speed"
+            android:text="@string/suffix_mouse_speed"
+            android:title="@string/title_seekbar_touch_mouse_speed" />
         <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_native_touch_long_press"
             android:title="@string/title_checkbox_native_touch_long_press"
@@ -185,17 +211,6 @@
             android:summary="@string/summary_checkbox_mouse_nav_buttons"
             android:defaultValue="false" />
         <com.limelight.preferences.SeekBarPreference
-            android:key="seekbar_touch_mouse_speed"
-            android:dialogMessage="@string/summary_seekbar_touch_mouse_speed"
-            seekbar:min="2"
-            android:max="30"
-            seekbar:step="1"
-            seekbar:divisor="10"
-            android:defaultValue="10"
-            android:summary="@string/summary_seekbar_touch_mouse_speed"
-            android:text="@string/suffix_mouse_speed"
-            android:title="@string/title_seekbar_touch_mouse_speed" />
-        <com.limelight.preferences.SeekBarPreference
             android:key="seekbar_physical_mouse_speed"
             android:dialogMessage="@string/summary_seekbar_physical_mouse_speed"
             seekbar:min="2"
@@ -206,17 +221,6 @@
             android:summary="@string/summary_seekbar_physical_mouse_speed"
             android:text="@string/suffix_mouse_speed"
             android:title="@string/title_seekbar_physical_mouse_speed" />
-        <com.limelight.preferences.SeekBarPreference
-            android:key="seekbar_gamepad_mouse_speed"
-            android:dialogMessage="@string/summary_seekbar_gamepad_mouse_speed"
-            seekbar:min="2"
-            android:max="30"
-            seekbar:step="1"
-            seekbar:divisor="10"
-            android:defaultValue="10"
-            android:summary="@string/summary_seekbar_gamepad_mouse_speed"
-            android:text="@string/suffix_mouse_speed"
-            android:title="@string/title_seekbar_gamepad_mouse_speed" />
         <com.limelight.preferences.M3ListPreference
             android:key="list_host_keyboard_layout"
             android:title="@string/title_list_host_keyboard_layout"
@@ -245,8 +249,6 @@
             android:summary="@string/summary_only_l3r3"
             android:title="@string/title_only_l3r3" />
         <com.limelight.preferences.M3SwitchPreference
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
             android:defaultValue="true"
             android:key="checkbox_show_guide_button"
             android:summary="@string/summary_show_guide_button"
@@ -258,6 +260,7 @@
             android:defaultValue="true" />
         <com.limelight.preferences.SeekBarPreference
             android:key="seekbar_osc_opacity"
+            android:dialogTitle="@string/dialog_title_osc_opacity"
             android:dialogMessage="@string/summary_osc_opacity"
             seekbar:min="0"
             seekbar:step="1"
@@ -265,7 +268,7 @@
             android:defaultValue="90"
             android:summary="@string/summary_osc_opacity"
             android:text="@string/suffix_osc_opacity"
-            android:title="@string/dialog_title_osc_opacity" />
+            android:title="@string/title_osc_opacity" />
         <com.limelight.preferences.ConfirmDeleteOscPreference
             android:title="@string/title_reset_osc"
             android:summary="@string/summary_reset_osc"
@@ -343,7 +346,7 @@
             android:key="seekbar_glass_surface_opacity"
             android:dialogMessage="@string/summary_glass_surface_opacity"
             seekbar:min="5"
-            seekbar:step="5"
+            seekbar:step="1"
             android:max="75"
             android:defaultValue="24"
             android:summary="@string/summary_glass_surface_opacity"
@@ -353,9 +356,9 @@
             android:key="seekbar_glass_highlight_intensity"
             android:dialogMessage="@string/summary_glass_highlight_intensity"
             seekbar:min="0"
-            seekbar:step="5"
+            seekbar:step="1"
             android:max="100"
-            android:defaultValue="75"
+            android:defaultValue="78"
             android:summary="@string/summary_glass_highlight_intensity"
             android:text="@string/suffix_osc_opacity"
             android:title="@string/title_glass_highlight_intensity" />
@@ -383,7 +386,7 @@
             android:entries="@array/ui_background_source_names"
             android:entryValues="@array/ui_background_source_values"
             android:defaultValue="none" />
-        <Preference
+        <com.limelight.preferences.M3ActionPreference
             android:key="pref_ui_background_pick_image"
             android:title="@string/title_ui_background_pick_image"
             android:summary="@string/summary_ui_background_pick_image_empty" />

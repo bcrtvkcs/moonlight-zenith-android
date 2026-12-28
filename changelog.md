@@ -4,6 +4,24 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.4.1-zenith] - 2026-12-29
+
+### ⚙️ Settings Consistency, Grouping & Material 3 / Liquid Glass Polish
+- **Gamepad Settings (`category_gamepad_settings`):**
+  - Moved **Gamepad mouse emulation speed** (`seekbar_gamepad_mouse_speed`) from Input Settings into **Gamepad Settings** directly under *Analog stick for scrolling*, linked with `android:dependency="checkbox_mouse_emulation"`.
+  - Added missing `dialogMessage` descriptions to `seekbar_deadzone` and `seekbar_vibrate_fallback_strength` slider dialogs.
+  - Clarified Turkish label for `checkbox_gamepad_touchpad_as_mouse` to explicitly refer to the gamepad touchpad.
+- **Input Settings (`category_input_settings`):**
+  - Reorganized items into clean Touch (`checkbox_touchscreen_trackpad` → `seekbar_touch_mouse_speed` → long-press options), Mouse (`checkbox_absolute_mouse_mode` → `checkbox_mouse_nav_buttons` → `seekbar_physical_mouse_speed`), and Keyboard groups.
+- **Liquid Glass & Language Settings (`StreamSettingsGlassScreen` + `LanguagePreference`):**
+  - Fixed Android 13+ language selection in Liquid Glass mode to launch native `ACTION_APP_LOCALE_SETTINGS` (matching Material 3 behavior) with graceful fallback on older Android versions.
+  - Changed `seekbar_glass_surface_opacity` (`defaultValue="24"`) and `seekbar_glass_highlight_intensity` (`defaultValue="78"`) to `step="1"` so XML defaults, `PreferenceConfiguration`, and all Liquid Glass presets align cleanly with zero rounding mismatch.
+- **Material 3 UI & Cleanup:**
+  - Added `M3ActionPreference` and migrated `pref_ui_background_pick_image` from a plain `<Preference>` to consistent Material 3 card styling.
+  - Aligned `seekbar_osc_opacity` to display `@string/title_osc_opacity` in the list and `@string/dialog_title_osc_opacity` in its dialog, updated `SeekBarPreference` to honor `dialogTitle`, removed stray `layout_width`/`layout_height` attributes on `checkbox_show_guide_button`, and added the missing summary text for `checkbox_stretch_video`.
+
+---
+
 ## [v3.4.0-zenith] - 2026-12-29
 
 ### 🖱️ Independent Mouse Speed Sliders & True 1:1 Touchscreen Trackpad Scaling

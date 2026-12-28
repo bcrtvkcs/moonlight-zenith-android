@@ -253,7 +253,7 @@ public class SeekBarPreference extends DialogPreference
         onBindDialogView(contentView);
 
         new MaterialAlertDialogBuilder(context)
-                .setTitle(getTitle())
+                .setTitle(getDialogTitle() != null ? getDialogTitle() : getTitle())
                 .setView(contentView)
                 .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
                     @Override

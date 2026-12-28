@@ -25,8 +25,7 @@ public class LanguagePreference extends M3ListPreference {
         super(context);
     }
 
-    @Override
-    protected void onClick() {
+    public boolean launchNativeLocaleSettingsIfAvailable() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             try {
                 // Launch the Android native app locale settings page
@@ -34,11 +33,19 @@ public class LanguagePreference extends M3ListPreference {
                 intent.addCategory(Intent.CATEGORY_DEFAULT);
                 intent.setData(Uri.parse("package:" + getContext().getPackageName()));
                 getContext().startActivity(intent, null);
-                return;
+                return true;
             } catch (ActivityNotFoundException e) {
                 // App locale settings should be present on all Android 13 devices,
-                // but if not, we'll launch the Material 3 language chooser.
+                // but if not, fall back to the in-app language chooser.
             }
+        }
+        return false;
+    }
+
+    @Override
+    protected void onClick() {
+        if (launchNativeLocaleSettingsIfAvailable()) {
+            return;
         }
 
         // Launch the Material 3 single-choice dialog

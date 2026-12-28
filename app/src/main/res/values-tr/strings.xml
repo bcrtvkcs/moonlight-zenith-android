@@ -174,6 +174,7 @@
 \nMonitörünüz gerekli ekran yapılandırmasını desteklemiyor olabilir. Eğer öyleyse, sanal bir monitör kurmayı deneyebilirsiniz. Son olarak, cihazınız veya ana bilgisayarınız belirli bir çözünürlükte veya yenileme hızında akışı desteklemiyorsa ne yazık ki şansınız kalmaz.</string>
     <string name="summary_seekbar_bitrate">Daha iyi görüntü kalitesi için artırın. Daha yavaş bağlantılarda performansı artırmak için azaltın.</string>
     <string name="title_checkbox_stretch_video">Videoyu tam ekrana genişlet</string>
+    <string name="summary_checkbox_stretch_video">Orijinal en-boy oranını yok sayarak video akışını tüm ekranı dolduracak şekilde genişletir</string>
     <string name="title_checkbox_vibrate_fallback">Titreşim geri bildirimini (rumble) cihaz titreşimiyle taklit et</string>
     <string name="summary_checkbox_usb_bind_all">Yerel Xbox oyun kumandası desteği mevcut olsa bile desteklenen tüm oyun kumandaları için Moonlight\'ın USB sürücüsünü kullan</string>
     <string name="summary_checkbox_flip_face_buttons">Oyun kumandaları ve ekran kontrolleri için A/B ve X/Y yüzey düğmelerini değiştirir</string>
@@ -196,7 +197,7 @@
     <string name="title_seekbar_vibrate_fallback_strength">Taklit edilen titreşim yoğunluğunu ayarla</string>
     <string name="suffix_seekbar_vibrate_fallback_strength">%</string>
     <string name="summary_seekbar_vibrate_fallback_strength">Cihazınızdaki titreşim yoğunluğunu artırın veya azaltın</string>
-    <string name="title_checkbox_gamepad_touchpad_as_mouse">Fareyi her zaman dokunmatik yüzeyle kontrol et</string>
+    <string name="title_checkbox_gamepad_touchpad_as_mouse">Fareyi her zaman kumanda dokunmatik yüzeyiyle kontrol et</string>
     <string name="summary_checkbox_gamepad_touchpad_as_mouse">Dokunmatik yüzeyli bir oyun kumandasını taklit ederken bile, oyun kumandası dokunmatik yüzey girişini ana fareyi kontrol etmeye zorlar.</string>
     <string name="title_checkbox_gamepad_motion_sensors">Oyun kumandası hareket sensörü kullanımına izin ver</string>
     <string name="title_checkbox_gamepad_motion_fallback">Oyun kumandası hareket sensörü desteğini taklit et</string>

@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.limelight.R
 import com.limelight.preferences.ConfirmDeleteOscPreference
+import com.limelight.preferences.LanguagePreference
 import com.limelight.preferences.M3AudioOutputPreference
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.preferences.SeekBarPreference
@@ -447,6 +448,11 @@ fun StreamSettingsGlassScreen(
                                                 pref.isChecked = newChecked
                                                 callbacks.onPreferenceMutated(pref.key)
                                                 controller.bumpRevision()
+                                            }
+                                        }
+                                        is LanguagePreference -> {
+                                            if (!pref.launchNativeLocaleSettingsIfAvailable()) {
+                                                activeDialog = SettingsDialogState.SingleChoice(pref)
                                             }
                                         }
                                         is ListPreference -> {
