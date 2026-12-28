@@ -51,7 +51,7 @@
 ### 🎮 In-Stream Quick Menu, Rotation & Touch
 - **Floating Quick Menu (Attect)**: One-tap access to `ESC`, `WIN`, `Alt+F4`, Task Manager, Copy/Cut/Paste, Show Desktop, Task View, Nvidia Overlay, On-Screen Gamepad toggle, Touch/TouchPad switching, and keyboard toggle—plus live, persisted in-stream controls for **Audio Output**, **Smart Keyboard**, **Remote Mouse Mode**, and **Host Keyboard Layout**.
 - **Sensor-Driven Landscape Rotation**: Automatically flips between normal and reverse landscape while streaming, even when system auto-rotate is disabled.
-- **Touch & On-Screen Controls**: High-precision TouchPad cursor tracking, configurable long-press right-click (`300ms`–`1000ms`), dedicated `L3`/`R3` buttons, and live mid-stream gamepad hotplugging.
+- **Touch, Mouse Speed & On-Screen Controls**: True 1:1 on-screen TouchPad cursor tracking with independent `0.2x`–`3.0x` mouse speed sliders for touchscreen trackpad, physical mice/touchpads, and gamepad mouse emulation, configurable long-press right-click (`300ms`–`1000ms`), dedicated `L3`/`R3` buttons, and live mid-stream gamepad hotplugging.
 
 ### ⌨️ Multi-Language & Smart Keyboard
 - **Host PC Keyboard Layouts**: **Auto**, **English (US QWERTY)**, **Turkish**, **German**, **French**, **Spanish**, and **Italian**—with accurate regional letters, quotes, punctuation, dead-key-safe UTF-8 handling, and AltGr symbols without triggering unintended Windows `Alt` shortcuts.
