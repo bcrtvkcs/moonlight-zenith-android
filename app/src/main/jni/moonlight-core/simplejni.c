@@ -6,11 +6,13 @@
 #include <arpa/inet.h>
 #include <limits.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "minisdl.h"
 #include "controller_type.h"
 #include "controller_list.h"
+#include <sps_patcher.h>
 
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_sendMouseMove(JNIEnv *env, jclass clazz, jshort deltaX, jshort deltaY) {
@@ -369,14 +371,21 @@ cleanup:
 JNIEXPORT jlong JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_allocatePairingContext(JNIEnv *env, jclass clazz,
                                                                   jstring pin, jstring clientCertPem, jstring clientKeyPem,
-                                                                  jstring uniqueId, jstring clientDeviceName, jstring appVersion) {
+                                                                  jstring uniqueId, jstring clientDeviceName, jstring appVersion,
+                                                                  jstring expectedServerId, jstring serverAddress, jint httpsPort) {
     const char* pinStr = NULL;
     const char* clientCertPemStr = NULL;
     const char* clientKeyPemStr = NULL;
     const char* uniqueIdStr = NULL;
     const char* clientDeviceNameStr = NULL;
     const char* appVersionStr = NULL;
+    const char* expectedServerIdStr = NULL;
+    const char* serverAddressStr = NULL;
     PPAIRING_CONTEXT ctx = NULL;
+
+    if (httpsPort < 0 || httpsPort > UINT16_MAX) {
+        goto cleanup;
+    }
 
     if (pin != NULL) {
         pinStr = (*env)->GetStringUTFChars(env, pin, NULL);
@@ -414,6 +423,18 @@ Java_com_limelight_nvstream_jni_MoonBridge_allocatePairingContext(JNIEnv *env, j
             goto cleanup;
         }
     }
+    if (expectedServerId != NULL) {
+        expectedServerIdStr = (*env)->GetStringUTFChars(env, expectedServerId, NULL);
+        if (expectedServerIdStr == NULL) {
+            goto cleanup;
+        }
+    }
+    if (serverAddress != NULL) {
+        serverAddressStr = (*env)->GetStringUTFChars(env, serverAddress, NULL);
+        if (serverAddressStr == NULL) {
+            goto cleanup;
+        }
+    }
 
     PAIRING_CONFIG config = {
         .pin = pinStr,
@@ -422,11 +443,20 @@ Java_com_limelight_nvstream_jni_MoonBridge_allocatePairingContext(JNIEnv *env, j
         .uniqueId = uniqueIdStr,
         .clientDeviceName = clientDeviceNameStr,
         .appVersion = appVersionStr,
+        .expectedServerId = expectedServerIdStr,
+        .serverAddress = serverAddressStr,
+        .httpsPort = (uint16_t)httpsPort,
     };
 
     ctx = LiAllocatePairingContext(&config);
 
 cleanup:
+    if (serverAddressStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, serverAddress, serverAddressStr);
+    }
+    if (expectedServerIdStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, expectedServerId, expectedServerIdStr);
+    }
     if (appVersionStr != NULL) {
         (*env)->ReleaseStringUTFChars(env, appVersion, appVersionStr);
     }
@@ -582,4 +612,203 @@ Java_com_limelight_nvstream_jni_MoonBridge_nextPairingStep(JNIEnv *env, jclass c
     }
 
     return (*env)->NewObject(env, stepResultClass, stepResultCtor, (jint)status, reqObj);
+}
+
+static jobject createServerIdentityResult(JNIEnv *env, int status, PSERVER_IDENTITY identity) {
+    jobject result = NULL;
+
+    jclass resultClass = (*env)->FindClass(env, "com/limelight/nvstream/jni/MoonBridge$ServerIdentityResult");
+    if (resultClass == NULL || (*env)->ExceptionCheck(env)) {
+        goto cleanup;
+    }
+
+    jmethodID resultCtor = (*env)->GetMethodID(env, resultClass, "<init>",
+                                               "(ILjava/lang/String;Ljava/lang/String;)V");
+    if (resultCtor == NULL || (*env)->ExceptionCheck(env)) {
+        goto cleanup;
+    }
+
+    jstring serverIdStr = NULL;
+    jstring peerCertChainPemStr = NULL;
+    if (identity != NULL) {
+        if (identity->serverId != NULL) {
+            serverIdStr = (*env)->NewStringUTF(env, identity->serverId);
+            if (serverIdStr == NULL || (*env)->ExceptionCheck(env)) {
+                goto cleanup;
+            }
+        }
+        if (identity->peerCertChainPem != NULL) {
+            peerCertChainPemStr = (*env)->NewStringUTF(env, identity->peerCertChainPem);
+            if (peerCertChainPemStr == NULL || (*env)->ExceptionCheck(env)) {
+                goto cleanup;
+            }
+        }
+    }
+
+    result = (*env)->NewObject(env, resultClass, resultCtor,
+                               (jint)status, serverIdStr, peerCertChainPemStr);
+
+cleanup:
+    if (identity != NULL) {
+        LiFreeServerIdentity(identity);
+    }
+    return result;
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_fetchServerIdentity(JNIEnv *env, jclass clazz,
+                                                             jstring address, jint httpsPort, jint timeoutMs,
+                                                             jstring clientCertPem, jstring clientKeyPem) {
+    const char* addressStr = NULL;
+    const char* clientCertPemStr = NULL;
+    const char* clientKeyPemStr = NULL;
+    PSERVER_IDENTITY identity = NULL;
+    int status = LI_SID_FAILED;
+
+    if (address == NULL || httpsPort <= 0 || httpsPort > UINT16_MAX ||
+        clientCertPem == NULL || clientKeyPem == NULL) {
+        return createServerIdentityResult(env, LI_SID_FAILED, NULL);
+    }
+
+    addressStr = (*env)->GetStringUTFChars(env, address, NULL);
+    if (addressStr == NULL) {
+        goto cleanup;
+    }
+    clientCertPemStr = (*env)->GetStringUTFChars(env, clientCertPem, NULL);
+    if (clientCertPemStr == NULL) {
+        goto cleanup;
+    }
+    clientKeyPemStr = (*env)->GetStringUTFChars(env, clientKeyPem, NULL);
+    if (clientKeyPemStr == NULL) {
+        goto cleanup;
+    }
+
+    SERVER_IDENTITY_CONFIG config = {
+        .address = addressStr,
+        .httpsPort = (uint16_t)httpsPort,
+        .timeoutMs = timeoutMs > 0 ? (uint32_t)timeoutMs : 0,
+        .clientCertPem = clientCertPemStr,
+        .clientKeyPem = clientKeyPemStr,
+    };
+
+    status = LiFetchServerIdentity(&config, &identity);
+
+cleanup:
+    if (clientKeyPemStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, clientKeyPem, clientKeyPemStr);
+    }
+    if (clientCertPemStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, clientCertPem, clientCertPemStr);
+    }
+    if (addressStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, address, addressStr);
+    }
+
+    if ((*env)->ExceptionCheck(env)) {
+        if (identity != NULL) {
+            LiFreeServerIdentity(identity);
+        }
+        return NULL;
+    }
+
+    return createServerIdentityResult(env, status, identity);
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_computeServerIdentityFromCert(JNIEnv *env, jclass clazz,
+                                                                       jstring certChainPem, jstring address, jint httpsPort) {
+    const char* certChainPemStr = NULL;
+    const char* addressStr = NULL;
+    PSERVER_IDENTITY identity = NULL;
+    int status = LI_SID_FAILED;
+
+    if (certChainPem == NULL || httpsPort < 0 || httpsPort > UINT16_MAX) {
+        return createServerIdentityResult(env, LI_SID_FAILED, NULL);
+    }
+
+    certChainPemStr = (*env)->GetStringUTFChars(env, certChainPem, NULL);
+    if (certChainPemStr == NULL) {
+        return NULL;
+    }
+
+    if (address != NULL) {
+        addressStr = (*env)->GetStringUTFChars(env, address, NULL);
+        if (addressStr == NULL) {
+            (*env)->ReleaseStringUTFChars(env, certChainPem, certChainPemStr);
+            return NULL;
+        }
+    }
+
+    status = LiComputeServerIdentityFromCert(certChainPemStr,
+                                             addressStr,
+                                             (uint16_t)httpsPort,
+                                             &identity);
+
+    if (addressStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, address, addressStr);
+    }
+    (*env)->ReleaseStringUTFChars(env, certChainPem, certChainPemStr);
+
+    return createServerIdentityResult(env, status, identity);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_patchH264Sps(JNIEnv *env, jclass clazz,
+                                                      jbyteArray spsData, jint spsLength,
+                                                      jint levelIdc, jint numRefFrames,
+                                                      jint profileIdc, jint flags) {
+    if (spsData == NULL || spsLength <= 0 ||
+        levelIdc < 0 || levelIdc > 255 ||
+        profileIdc < 0 || profileIdc > 255 ||
+        numRefFrames < 0) {
+        return NULL;
+    }
+
+    jsize arrayLen = (*env)->GetArrayLength(env, spsData);
+    if (spsLength > arrayLen) {
+        return NULL;
+    }
+
+    uint8_t* inBuf = (uint8_t*)malloc((size_t)spsLength);
+    if (inBuf == NULL) {
+        return NULL;
+    }
+
+    (*env)->GetByteArrayRegion(env, spsData, 0, spsLength, (jbyte*)inBuf);
+    if ((*env)->ExceptionCheck(env)) {
+        free(inBuf);
+        return NULL;
+    }
+
+    h264_sps_patch_config_t config = {
+        .level_idc = (uint8_t)levelIdc,
+        .profile_idc = (uint8_t)profileIdc,
+        .num_ref_frames = numRefFrames,
+        .flags = (uint32_t)flags,
+    };
+
+    uint8_t* outBuf = NULL;
+    size_t outLength = 0;
+    int rc = h264_sps_patch(inBuf, (size_t)spsLength, &config, &outBuf, &outLength);
+    free(inBuf);
+
+    if (rc != H264_SPS_PATCH_OK || outBuf == NULL || outLength == 0 || outLength > (size_t)INT32_MAX) {
+        h264_sps_patch_free(outBuf);
+        return NULL;
+    }
+
+    jbyteArray result = (*env)->NewByteArray(env, (jsize)outLength);
+    if (result == NULL || (*env)->ExceptionCheck(env)) {
+        h264_sps_patch_free(outBuf);
+        return NULL;
+    }
+
+    (*env)->SetByteArrayRegion(env, result, 0, (jsize)outLength, (const jbyte*)outBuf);
+    h264_sps_patch_free(outBuf);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->DeleteLocalRef(env, result);
+        return NULL;
+    }
+
+    return result;
 }

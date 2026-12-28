@@ -77,8 +77,10 @@ public class AddComputerManually extends AppCompatActivity {
 
                     // Compare prefix to ensure it's the same
                     boolean addressMatches = true;
-                    for (int i = 0; i < addr.getNetworkPrefixLength(); i++) {
-                        if ((ifaceAddrBytes[i / 8] & (1 << (i % 8))) != (targetAddrBytes[i / 8] & (1 << (i % 8)))) {
+                    int prefixLength = Math.min(addr.getNetworkPrefixLength(), ifaceAddrBytes.length * 8);
+                    for (int i = 0; i < prefixLength; i++) {
+                        int mask = 0x80 >> (i % 8);
+                        if ((ifaceAddrBytes[i / 8] & mask) != (targetAddrBytes[i / 8] & mask)) {
                             addressMatches = false;
                             break;
                         }
