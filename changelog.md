@@ -4,6 +4,37 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.3.0-zenith] - 2026-12-29
+
+### ⌨️ Smart Keyboard Overhaul, 100K+ Char Incremental Engine & Universal Modifier Support
+- **Feat & Perf (`StreamTextEngine` + `StreamInputConnection`):**
+  - Replaced full-buffer `O(N)` diffing with a `TextWatcher`-driven dirty-range incremental diff engine (`StreamTextEngine.java`), supporting **100,000+ character** shadow buffers (`MAX_BUFFER_LENGTH = 250,000` with seamless sliding trim and zero `restartInput` flicker).
+  - Added Binder-safe IPC windowing (`MAX_IPC_WINDOW_CHARS = 4,096`) to `getExtractedText`, `getTextBeforeCursor`, `getTextAfterCursor`, `getSurroundingText`, and `setInitialSurroundingText` so large buffers never hit Android's `TransactionTooLargeException`.
+  - Fixed out-of-buffer deletions in `deleteSurroundingTextInCodePoints` (API 24+), fixed active-selection caret positioning in `deleteSurroundingText`, eliminated duplicate/premature `notifySelection()` calls caused by `BaseInputConnection` internal batching, added line-break handling for API 34+ `replaceText` and `setComposingText`, and implemented `performContextMenuAction` (Android clipboard paste + `Ctrl+A/X/C/V/Z/Y`).
+  - Hardened `sendKeyEvent` / `mirrorKeyIntoBuffer` against `repeatCount > 0` desync, unhandled keys (`grabbedInput == false`), and modifier-held `DEL`/`FORWARD_DEL`/`DPAD_LEFT`/`DPAD_RIGHT`, plus added shadow-buffer resets on Attect shortcuts, root `EvdevListener`, `onWindowFocusChanged(false)`, `onPause()`, and PiP transitions.
+  - Switched `Game.toggleKeyboard()` to `WindowInsetsController` on Android 11+ (API 30+), removed redundant `restartInput` on pre-R dismissal, and applied `SOFT_INPUT_ADJUST_NOTHING` to keep the stream surface steady on Android 15/16.
+- **Feat & Fix (Paced FIFO Input Dispatcher & True RFC 3629 UTF-8 JNI):**
+  - Added `HostInputDispatcher.java` to pace large text/delete/cursor bursts smoothly below `moonlight-common-c`'s 150-packet native queue limit with automatic `LBQ_BOUND_EXCEEDED` retry and synthetic Shift cleanup on cancellation.
+  - Replaced JNI `GetStringUTFChars` (Modified UTF-8 / CESU-8) in `simplejni.c` with `sendUtf8TextBytes(byte[])` using standard `StandardCharsets.UTF_8`, fixing emojis and all 4-byte Unicode characters on Sunshine/Apollo hosts.
+- **Feat & Fix (Universal `Ctrl`/`Alt`/`Shift`/`Win` Shortcuts — NextBoard & All IMEs):**
+  - Removed blanket swallowing of virtual `Alt` events in `Game.java` (which broke `Alt+Tab`, `Alt+F4`, `Alt+Enter`, and standalone `Alt` from NextBoard and other soft keyboards) and replaced it with targeted deferred virtual `Alt` handling for legacy `Virtual.kcm` `ç`/`Ç` synthesis.
+  - Added automatic synthetic modifier `KEY_DOWN`/`KEY_UP` synthesis for IMEs that deliver `KeyEvent`s with `META_CTRL_ON`/`META_ALT_ON`/`META_SHIFT_ON`/`META_META_ON` without separate modifier key events, and bypassed character layout overrides whenever shortcut modifiers (`Ctrl`, `Meta`, real `Alt`) are held.
+  - Added explicit **English (US QWERTY)** (`en_US`) host keyboard layout with full US punctuation VK mappings, routed Turkish `'^'` dead key safely via UTF-8, fixed `hostShiftDown` reset and `CTRL`/`META` leakage in `sendTextToHost`, moved `hostKeyboardLayout` into `PreferenceConfiguration`, and added `KEYCODE_NUMPAD_ENTER`/`KEYCODE_NUMPAD_EQUALS` to `KeyboardTranslator`.
+
+### 🎛️ In-Stream Attect Quick Controls & Live Audio Output Switching
+- **Feat (Revamped Attect Row 3 — Material You Expressive & Liquid Glass):**
+  - Removed the 4 virtual desktop shortcut buttons (*New Desktop*, *Delete Desktop*, *Left Desktop*, *Right Desktop*) from both Material XML (`game_overflow_menu.xml`) and Liquid Glass (`AttectGlassMenuHost.kt`).
+  - Replaced them with 4 live, permanently persisted (`SharedPreferences`) stream controls:
+    - **Audio Output:** Instant zero-interruption live toggling of **This device (Client)** via the new `SwitchableAudioRenderer.java`, and automatic ~1-second clean `stop` + `/resume` reconnection when **PC (Host)** audio changes (preserving the running PC app/desktop).
+    - **Smart Keyboard:** Instant mid-stream on/off toggle with live active chip highlight.
+    - **Remote Mouse Mode:** Instant mid-stream `absoluteMouseMode` on/off toggle with live active chip highlight.
+    - **Host Keyboard Layout:** Live layout switcher (`Auto`, `US`, `TR`, `DE`, `FR`, `ES`, `IT`) with an inline Liquid Glass picker in Glass mode and Material dialog in Material You Expressive mode.
+
+### ✅ Automated JVM Unit Tests
+- Added JVM JUnit test suites for `StreamTextEngine` (including 100K-char stress & IPC windowing), `HostInputDispatcher`, and `HostKeyboardLayoutTranslator`, wired into `.github/workflows/build.yml`.
+
+---
+
 ## [v3.2.0-zenith] - 2026-12-28
 
 ### 🔄 Upstream Synchronization (`moonlight-android` up to `ac389578`)

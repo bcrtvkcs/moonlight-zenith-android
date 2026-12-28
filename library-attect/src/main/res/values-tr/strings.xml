@@ -17,10 +17,10 @@
     <string name="virtual_key_select_all">Tümünü Seç</string>
     <string name="virtual_key_desktop">Masaüstünü Göster</string>
     <string name="virtual_key_task_view">Görev Görünümü</string>
-    <string name="virtual_key_new_desktop">Yeni Masaüstü</string>
-    <string name="virtual_key_delete_desktop">Masaüstünü Kapat</string>
-    <string name="virtual_key_left_desktop">Sol Masaüstü</string>
-    <string name="virtual_key_right_desktop">Sağ Masaüstü</string>
+    <string name="quick_audio_output">Ses Çıkışı</string>
+    <string name="quick_smart_keyboard">Akıllı Klavye</string>
+    <string name="quick_remote_mouse">Uzak Fare</string>
+    <string name="quick_keyboard_layout">Klavye Düzeni</string>
     <string name="virtual_mouse_middle_key">Orta Fare</string>
     <string name="virtual_key_nvidia_overflow">Nvidia Menüsü</string>
     <string name="virtual_key_nvidia_screenshot">Nvidia Görüntüsü</string>

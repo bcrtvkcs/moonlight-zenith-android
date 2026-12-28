@@ -140,7 +140,7 @@ public class StreamView extends SurfaceView {
 
     @Override
     public boolean onCheckIsTextEditor() {
-        return imeTextModeEnabled;
+        return isImeTextModeEnabled();
     }
 
     @Override
@@ -155,6 +155,8 @@ public class StreamView extends SurfaceView {
         // Include TYPE_TEXT_FLAG_AUTO_CORRECT and TYPE_TEXT_FLAG_MULTI_LINE so Gboard/LatinIME
         // enables its suggestion strip, dictionary and glide typing (without AUTO_CORRECT or
         // MULTI_LINE on TYPE_TEXT_VARIATION_NORMAL, Gboard suppresses suggestions & glide typing).
+        // Note: NextBoard's Terminal.isMoonlightSmart() also keys off TYPE_CLASS_TEXT +
+        // TYPE_TEXT_FLAG_MULTI_LINE + NO_EXTRACT_UI + NO_FULLSCREEN + IME_ACTION_NONE.
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT |
                 InputType.TYPE_TEXT_VARIATION_NORMAL |
                 InputType.TYPE_TEXT_FLAG_AUTO_CORRECT |
@@ -175,7 +177,9 @@ public class StreamView extends SurfaceView {
         outAttrs.initialSelEnd = Math.max(0, selEnd);
         outAttrs.initialCapsMode = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && editable != null) {
-            outAttrs.setInitialSurroundingText(editable);
+            // Respect Binder IPC limits even if editable ever holds large text
+            StreamTextEngine.IpcWindow win = StreamTextEngine.computeIpcWindow(editable, selStart, selEnd, 2048);
+            outAttrs.setInitialSurroundingText(editable.subSequence(win.startOffset, win.endOffset));
         }
         return activeInputConnection;
     }

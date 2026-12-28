@@ -1,12 +1,14 @@
 package studio.attect.limelight
 
 import android.app.Activity
+import android.graphics.Typeface
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.RelativeLayout
+import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -19,6 +21,16 @@ import studio.attect.limelight.ui.TouchDragListener
  */
 abstract class GameAttectActivity : Activity() {
 
+    data class QuickSettingsState(
+        val smartKeyboardEnabled: Boolean = false,
+        val remoteDesktopMouseEnabled: Boolean = false,
+        val clientAudioEnabled: Boolean = true,
+        val hostAudioEnabled: Boolean = false,
+        val audioOutputShortLabel: String = "",
+        val keyboardLayoutValue: String = "auto",
+        val keyboardLayoutShortLabel: String = ""
+    )
+
     private val myCoroutineContext = newSingleThreadContext("GameAttectActivityCoroutineContext")
     private val scope = CoroutineScope(myCoroutineContext)
 
@@ -29,6 +41,18 @@ abstract class GameAttectActivity : Activity() {
     private var toggleSoftKeyboardRunnerRef: (() -> Unit)? = null
     private var updateTouchscreenTrackpadRef: ((Boolean) -> Unit)? = null
     private var virtualControllerShowRef: (() -> Unit)? = null
+
+    var onExternalHostInputSent: (() -> Unit)? = null
+    var onAudioOutputDialogRequested: (() -> Unit)? = null
+    var onAudioOutputApplied: ((clientEnabled: Boolean, hostEnabled: Boolean) -> Unit)? = null
+    var onToggleSmartKeyboardRequested: (() -> Unit)? = null
+    var onToggleRemoteMouseRequested: (() -> Unit)? = null
+    var onKeyboardLayoutDialogRequested: (() -> Unit)? = null
+    var onKeyboardLayoutSelected: ((layoutValue: String) -> Unit)? = null
+    var onQuickSettingsStateChanged: ((QuickSettingsState) -> Unit)? = null
+
+    var quickSettingsState: QuickSettingsState = QuickSettingsState()
+        private set
 
     private lateinit var floatButton: ImageView
     private lateinit var overflowLayout: FrameLayout
@@ -53,10 +77,14 @@ abstract class GameAttectActivity : Activity() {
 
     private lateinit var virtualKeyShowDesktop: RelativeLayout
     private lateinit var virtualKeyTaskView: RelativeLayout
-    private lateinit var virtualKeyNewDesktop: RelativeLayout
-    private lateinit var virtualKeyDeleteDesktop: RelativeLayout
-    private lateinit var virtualKeyLeftDesktop: RelativeLayout
-    private lateinit var virtualKeyRightDesktop: RelativeLayout
+    private lateinit var quickAudioOutputMenu: RelativeLayout
+    private lateinit var quickAudioOutputText: TextView
+    private lateinit var quickSmartKeyboardMenu: RelativeLayout
+    private lateinit var quickSmartKeyboardText: TextView
+    private lateinit var quickRemoteMouseMenu: RelativeLayout
+    private lateinit var quickRemoteMouseText: TextView
+    private lateinit var quickKeyboardLayoutMenu: RelativeLayout
+    private lateinit var quickKeyboardLayoutText: TextView
 
     private lateinit var virtualKeyNvidiaOverflow: RelativeLayout
     private lateinit var virtualKeyNvidiaScreenshot: RelativeLayout
@@ -69,12 +97,47 @@ abstract class GameAttectActivity : Activity() {
 
     /**
      * Optional external overlay host (used by Liquid Glass mode in `app` module to render
-     * all 28 Attect menu buttons with genuine Kyant0/AndroidLiquidGlass shaders & Frame-1 blur).
+     * all Attect menu buttons with genuine Kyant0/AndroidLiquidGlass shaders & Frame-1 blur).
      * Material You Expressive leaves this null and uses the native XML overflow card untouched.
      */
     var customOverflowMenuHandler: ((show: Boolean) -> Boolean)? = null
 
     var nativeTouchEventMode = false
+
+    fun updateQuickSettingsState(state: QuickSettingsState) {
+        quickSettingsState = state
+        refreshXmlQuickSettingsUi()
+        onQuickSettingsStateChanged?.invoke(state)
+    }
+
+    private fun refreshXmlQuickSettingsUi() {
+        if (!::quickAudioOutputText.isInitialized) return
+        val s = quickSettingsState
+
+        val audioBase = getString(R.string.quick_audio_output)
+        quickAudioOutputText.text = if (s.audioOutputShortLabel.isNotEmpty()) {
+            "$audioBase: ${s.audioOutputShortLabel}"
+        } else {
+            audioBase
+        }
+
+        val layoutBase = getString(R.string.quick_keyboard_layout)
+        quickKeyboardLayoutText.text = if (s.keyboardLayoutShortLabel.isNotEmpty()) {
+            "$layoutBase: ${s.keyboardLayoutShortLabel}"
+        } else {
+            layoutBase
+        }
+
+        quickSmartKeyboardMenu.setBackgroundResource(
+            if (s.smartKeyboardEnabled) R.drawable.m3_overflow_primary_chip_bg else R.drawable.m3_overflow_chip_bg
+        )
+        quickSmartKeyboardText.setTypeface(null, if (s.smartKeyboardEnabled) Typeface.BOLD else Typeface.NORMAL)
+
+        quickRemoteMouseMenu.setBackgroundResource(
+            if (s.remoteDesktopMouseEnabled) R.drawable.m3_overflow_primary_chip_bg else R.drawable.m3_overflow_chip_bg
+        )
+        quickRemoteMouseText.setTypeface(null, if (s.remoteDesktopMouseEnabled) Typeface.BOLD else Typeface.NORMAL)
+    }
 
     fun applyAttectLiquidGlassStyle(surfaceOpacityPercent: Int = 24, highlightIntensityPercent: Int = 78) {
         if (::floatButton.isInitialized) {
@@ -128,10 +191,10 @@ abstract class GameAttectActivity : Activity() {
             ACTION_SELECT_ALL -> pressKeys(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_A)
             ACTION_SHOW_DESKTOP -> pressKeys(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_D)
             ACTION_TASK_VIEW -> pressKeys(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_TAB)
-            ACTION_NEW_DESKTOP -> pressKeys(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_D)
-            ACTION_DELETE_DESKTOP -> pressKeys(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_F4)
-            ACTION_LEFT_DESKTOP -> pressKeys(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_DPAD_LEFT)
-            ACTION_RIGHT_DESKTOP -> pressKeys(KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
+            ACTION_AUDIO_OUTPUT -> onAudioOutputDialogRequested?.invoke()
+            ACTION_TOGGLE_SMART_KEYBOARD -> onToggleSmartKeyboardRequested?.invoke()
+            ACTION_TOGGLE_REMOTE_MOUSE -> onToggleRemoteMouseRequested?.invoke()
+            ACTION_KEYBOARD_LAYOUT -> onKeyboardLayoutDialogRequested?.invoke()
             ACTION_NVIDIA_OVERFLOW -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_Z)
             ACTION_NVIDIA_SCREENSHOT -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_F1)
             ACTION_NVIDIA_PHOTO_MODE -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_F2)
@@ -185,10 +248,14 @@ abstract class GameAttectActivity : Activity() {
 
         virtualKeyShowDesktop = appendView.findViewById(R.id.virtualKeyShowDesktop)
         virtualKeyTaskView = appendView.findViewById(R.id.virtualKeyTaskView)
-        virtualKeyNewDesktop = appendView.findViewById(R.id.virtualKeyNewDesktop)
-        virtualKeyDeleteDesktop = appendView.findViewById(R.id.virtualKeyDeleteDesktop)
-        virtualKeyLeftDesktop = appendView.findViewById(R.id.virtualKeyLeftDesktop)
-        virtualKeyRightDesktop = appendView.findViewById(R.id.virtualKeyRightDesktop)
+        quickAudioOutputMenu = appendView.findViewById(R.id.quickAudioOutputMenu)
+        quickAudioOutputText = appendView.findViewById(R.id.quickAudioOutputText)
+        quickSmartKeyboardMenu = appendView.findViewById(R.id.quickSmartKeyboardMenu)
+        quickSmartKeyboardText = appendView.findViewById(R.id.quickSmartKeyboardText)
+        quickRemoteMouseMenu = appendView.findViewById(R.id.quickRemoteMouseMenu)
+        quickRemoteMouseText = appendView.findViewById(R.id.quickRemoteMouseText)
+        quickKeyboardLayoutMenu = appendView.findViewById(R.id.quickKeyboardLayoutMenu)
+        quickKeyboardLayoutText = appendView.findViewById(R.id.quickKeyboardLayoutText)
 
         virtualKeyNvidiaOverflow = appendView.findViewById(R.id.virtualKeyNvidiaOverflow)
         virtualKeyNvidiaScreenshot = appendView.findViewById(R.id.virtualKeyNvidiaScreenshot)
@@ -290,21 +357,21 @@ abstract class GameAttectActivity : Activity() {
             performAttectAction(ACTION_TASK_VIEW)
             toggleOverflowMenu()
         }
-        virtualKeyNewDesktop.setOnClickListener {
-            performAttectAction(ACTION_NEW_DESKTOP)
+        quickAudioOutputMenu.setOnClickListener {
+            toggleOverflowMenu()
+            performAttectAction(ACTION_AUDIO_OUTPUT)
+        }
+        quickSmartKeyboardMenu.setOnClickListener {
+            performAttectAction(ACTION_TOGGLE_SMART_KEYBOARD)
             toggleOverflowMenu()
         }
-        virtualKeyDeleteDesktop.setOnClickListener {
-            performAttectAction(ACTION_DELETE_DESKTOP)
+        quickRemoteMouseMenu.setOnClickListener {
+            performAttectAction(ACTION_TOGGLE_REMOTE_MOUSE)
             toggleOverflowMenu()
         }
-        virtualKeyLeftDesktop.setOnClickListener {
-            performAttectAction(ACTION_LEFT_DESKTOP)
+        quickKeyboardLayoutMenu.setOnClickListener {
             toggleOverflowMenu()
-        }
-        virtualKeyRightDesktop.setOnClickListener {
-            performAttectAction(ACTION_RIGHT_DESKTOP)
-            toggleOverflowMenu()
+            performAttectAction(ACTION_KEYBOARD_LAYOUT)
         }
 
         virtualKeyNvidiaOverflow.setOnClickListener {
@@ -331,6 +398,8 @@ abstract class GameAttectActivity : Activity() {
             performAttectAction(ACTION_NVIDIA_RECORD)
             toggleOverflowMenu()
         }
+
+        refreshXmlQuickSettingsUi()
     }
 
     private fun pressKey(androidKeyCode: Int, modifierState: Byte = 0.toByte()) {
@@ -338,6 +407,7 @@ abstract class GameAttectActivity : Activity() {
         if (keyCode == 0.toShort()) {
             return
         }
+        onExternalHostInputSent?.invoke()
         scope.launch {
             withContext(Dispatchers.Main) {
                 sendKeyboardInput(keyCode, KEYBOARD_KEY_DOWN, modifierState, 0.toByte())
@@ -354,6 +424,7 @@ abstract class GameAttectActivity : Activity() {
         if (keycodes.find { it == 0.toShort() } != null) {
             return
         }
+        onExternalHostInputSent?.invoke()
         scope.launch {
             keycodes.forEach { keyCode ->
                 withContext(Dispatchers.Main) {
@@ -372,6 +443,7 @@ abstract class GameAttectActivity : Activity() {
     }
 
     private fun pressMouseKey(button: Byte) {
+        onExternalHostInputSent?.invoke()
         scope.launch {
             withContext(Dispatchers.Main) {
                 mouseButtonDown(button)
@@ -443,10 +515,10 @@ abstract class GameAttectActivity : Activity() {
         const val ACTION_SELECT_ALL = 17
         const val ACTION_SHOW_DESKTOP = 18
         const val ACTION_TASK_VIEW = 19
-        const val ACTION_NEW_DESKTOP = 20
-        const val ACTION_DELETE_DESKTOP = 21
-        const val ACTION_LEFT_DESKTOP = 22
-        const val ACTION_RIGHT_DESKTOP = 23
+        const val ACTION_AUDIO_OUTPUT = 20
+        const val ACTION_TOGGLE_SMART_KEYBOARD = 21
+        const val ACTION_TOGGLE_REMOTE_MOUSE = 22
+        const val ACTION_KEYBOARD_LAYOUT = 23
         const val ACTION_NVIDIA_OVERFLOW = 24
         const val ACTION_NVIDIA_SCREENSHOT = 25
         const val ACTION_NVIDIA_PHOTO_MODE = 26

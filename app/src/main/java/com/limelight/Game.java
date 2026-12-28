@@ -2,10 +2,10 @@ package com.limelight;
 
 
 import com.limelight.binding.PlatformBinding;
-import com.limelight.binding.audio.AndroidAudioRenderer;
-import com.limelight.binding.audio.SilentAudioRenderer;
-import com.limelight.nvstream.av.audio.AudioRenderer;
+import com.limelight.binding.audio.SwitchableAudioRenderer;
 import com.limelight.binding.input.ControllerHandler;
+import com.limelight.binding.input.HostInputDispatcher;
+import com.limelight.binding.input.HostKeyboardLayoutTranslator;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.binding.input.StreamInputConnection;
 import com.limelight.binding.input.capture.InputCaptureManager;
@@ -70,9 +70,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.preference.PreferenceManager;
 import android.util.Log;
 import android.util.Rational;
-import android.util.Log;
+import android.util.SparseIntArray;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
@@ -86,11 +87,14 @@ import android.view.View.OnSystemUiVisibilityChangeListener;
 import android.view.View.OnTouchListener;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.InvocationTargetException;
@@ -188,7 +192,14 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     private float desiredRefreshRate;
 
     private InputCaptureProvider inputCaptureProvider;
+    private HostInputDispatcher hostInputDispatcher;
+    private SwitchableAudioRenderer audioRenderer;
+    private volatile boolean reconnectingForHostAudio = false;
     private int modifierFlags = 0;
+    private short pendingVirtualAltVk = 0;
+    private byte pendingVirtualAltModifiers = 0;
+    private boolean discardedVirtualAlt = false;
+    private final SparseIntArray syntheticChordModifiers = new SparseIntArray();
     private boolean grabbedInput = true;
     private boolean lastImeVisible = false;
     private boolean cursorVisible = false;
@@ -329,26 +340,30 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         streamView.setOnKeyListener(this);
         streamView.setInputCallbacks(this);
 
+        // Always prevent the IME from panning or squashing the stream surface on Android 15/16+
+        // and prevent auto-popping the IME when the stream starts on large screens.
+        getWindow().setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN |
+                        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+
         if (prefConfig.smartKeyboard) {
             // Present the StreamView as a text field to the IME so glide typing,
             // suggestions and autocorrect work. Text edits are diffed into keystrokes.
             streamView.setImeTextMode(true, imeTextSink);
+        } else {
+            streamView.setImeTextMode(false, null);
+        }
 
-            // Being a text editor would otherwise allow the IME to pop up by itself
-            // when the stream starts on large screens.
-            getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // Drop the IME's shadow text buffer when the keyboard is dismissed
-                streamView.setOnApplyWindowInsetsListener((v, insets) -> {
-                    boolean imeVisible = insets.isVisible(WindowInsets.Type.ime());
-                    if (lastImeVisible && !imeVisible) {
-                        streamView.resetImeTextBuffer();
-                    }
-                    lastImeVisible = imeVisible;
-                    return v.onApplyWindowInsets(insets);
-                });
-            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Always listen for IME dismissal because Smart Keyboard can be toggled live mid-stream
+            streamView.setOnApplyWindowInsetsListener((v, insets) -> {
+                boolean imeVisible = insets.isVisible(WindowInsets.Type.ime());
+                if (lastImeVisible && !imeVisible) {
+                    streamView.resetImeTextBuffer();
+                }
+                lastImeVisible = imeVisible;
+                return v.onApplyWindowInsets(insets);
+            });
         }
 
         // Listen for touch events on the background touch view to enable trackpad mode
@@ -599,6 +614,24 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
                 PlatformBinding.getCryptoProvider(this), serverCert, preferHttps);
+        hostInputDispatcher = new HostInputDispatcher(new HostInputDispatcher.Transport() {
+            @Override
+            public int sendKeyboardInput(short keyCode, byte keyAction, byte modifiers, byte flags) {
+                NvConnection active = conn;
+                return active != null ? active.sendKeyboardInput(keyCode, keyAction, modifiers, flags) : -2;
+            }
+
+            @Override
+            public int sendUtf8Text(String text) {
+                NvConnection active = conn;
+                return active != null ? active.sendUtf8Text(text) : -2;
+            }
+
+            @Override
+            public boolean isReady() {
+                return conn != null && grabbedInput && !reconnectingForHostAudio;
+            }
+        });
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         keyboardTranslator = new KeyboardTranslator();
 
@@ -663,7 +696,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                     }
                     return Unit.INSTANCE;
                 }, (keyCode, deviceId) -> keyboardTranslator.translate(keyCode, deviceId), (translatedKeyCode, keyDirection, modifierState, flags) -> {
-                    conn.sendKeyboardInput(translatedKeyCode, keyDirection, modifierState, flags);
+                    sendHostKey(translatedKeyCode, keyDirection, modifierState, flags);
                     return Unit.INSTANCE;
                 }, (button) -> {
                     conn.sendMouseButtonDown(button);
@@ -684,6 +717,38 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                     return Unit.INSTANCE;
                 }
         );
+        setOnExternalHostInputSent(() -> {
+            if (streamView != null) {
+                streamView.resetImeTextBuffer();
+            }
+            return Unit.INSTANCE;
+        });
+        setOnAudioOutputDialogRequested(() -> {
+            showInStreamAudioOutputDialog();
+            return Unit.INSTANCE;
+        });
+        setOnAudioOutputApplied((clientEnabled, hostEnabled) -> {
+            applyInStreamAudioOutput(clientEnabled, hostEnabled);
+            return Unit.INSTANCE;
+        });
+        setOnToggleSmartKeyboardRequested(() -> {
+            toggleSmartKeyboardInStream();
+            return Unit.INSTANCE;
+        });
+        setOnToggleRemoteMouseRequested(() -> {
+            toggleRemoteMouseModeInStream();
+            return Unit.INSTANCE;
+        });
+        setOnKeyboardLayoutDialogRequested(() -> {
+            showInStreamKeyboardLayoutDialog();
+            return Unit.INSTANCE;
+        });
+        setOnKeyboardLayoutSelected((layoutValue) -> {
+            applyInStreamKeyboardLayout(layoutValue);
+            return Unit.INSTANCE;
+        });
+        syncAttectQuickSettingsState();
+
         if (UiHelper.isLiquidGlassEnabled(this)) {
             applyAttectLiquidGlassStyle(prefConfig.glassSurfaceOpacity, prefConfig.glassHighlightIntensity);
             attectGlassMenuHost = AttectGlassMenuHost.attach(this);
@@ -975,6 +1040,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         if (isPip) {
             isHidingOverlays = true;
             setFloatButtonVisibility(View.GONE);
+            if (streamView != null) {
+                streamView.resetImeTextBuffer();
+            }
 
             if (virtualController != null && virtualController.isShow()) {
                 virtualController.hide();
@@ -1054,9 +1122,14 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
         // We can't guarantee the state of modifiers keys which may have
         // lifted while focus was not on us. Clear the modifier state.
+        releaseAllSyntheticModifiers();
         this.modifierFlags = 0;
+        this.pendingVirtualAltVk = 0;
+        this.discardedVirtualAlt = false;
 
-        if (hasFocus && streamView != null && streamView.isImeTextModeEnabled()) {
+        if (!hasFocus && streamView != null) {
+            streamView.resetImeTextBuffer();
+        } else if (hasFocus && streamView != null && streamView.isImeTextModeEnabled()) {
             streamView.requestFocus();
         }
 
@@ -1372,6 +1445,10 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         // Destroy the capture provider
         inputCaptureProvider.destroy();
         
+        if (hostInputDispatcher != null) {
+            hostInputDispatcher.shutdown();
+            hostInputDispatcher = null;
+        }
         if (nativeTouchHandler != null) {
             nativeTouchHandler.removeCallbacksAndMessages(null);
         }
@@ -1380,6 +1457,10 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
     @Override
     protected void onPause() {
+        if (streamView != null) {
+            streamView.resetImeTextBuffer();
+        }
+        releaseAllSyntheticModifiers();
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
             if (controllerHandler != null) {
@@ -1399,6 +1480,10 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
         SpinnerDialog.closeDialogs(this);
         Dialog.closeDialogs();
+
+        if (reconnectingForHostAudio) {
+            return;
+        }
 
         if (virtualController != null) {
             virtualController.hide();
@@ -1671,20 +1756,35 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
         // Try the keyboard handler if it wasn't handled as a game controller
         if (!handled) {
-            android.content.SharedPreferences prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(this);
-            String hostLayout = com.limelight.binding.input.HostKeyboardLayoutTranslator.resolveLayout(
-                    prefs.getString("list_host_keyboard_layout", "auto"));
+            String hostLayout = HostKeyboardLayoutTranslator.resolveLayout(prefConfig.hostKeyboardLayout);
+            int keyCode = event.getKeyCode();
+            boolean isAltKey = keyCode == KeyEvent.KEYCODE_ALT_LEFT || keyCode == KeyEvent.KEYCODE_ALT_RIGHT;
+            boolean isNonUsLayout = !"auto".equals(hostLayout) && !"en_US".equals(hostLayout);
 
-            // Android's Virtual.kcm synthesizes KEYCODE_ALT_LEFT + KEYCODE_C for 'ç'/'Ç'.
-            // Swallow synthetic Alt events from virtual keyboards before they reach the host,
-            // preventing Alt+Key shortcuts or standalone Alt menu-bar activation on Windows.
-            if (!"auto".equals(hostLayout) && event.getDeviceId() <= 0 &&
-                    (event.getKeyCode() == KeyEvent.KEYCODE_ALT_LEFT || event.getKeyCode() == KeyEvent.KEYCODE_ALT_RIGHT)) {
+            // Android's Virtual.kcm synthesizes KEYCODE_ALT_LEFT + KEYCODE_C for 'ç'/'Ç' on
+            // non-US layouts when using legacy KeyEvent input. Instead of blindly swallowing all
+            // virtual Alt events (which breaks real Alt+Tab / Alt+F4 / Alt+Key shortcuts from
+            // NextBoard and other soft keyboards), defer virtual Alt KEY_DOWN until the next key:
+            // if it's a synthetic non-ASCII translated char we discard Alt; otherwise we flush Alt
+            // first so real Alt shortcuts and standalone Alt taps work everywhere.
+            if (isNonUsLayout && event.getDeviceId() <= 0 && isAltKey &&
+                    (streamView == null || !streamView.isImeTextModeEnabled())) {
+                if (handleSpecialKeys(keyCode, true)) {
+                    return true;
+                }
+                if (!grabbedInput) {
+                    return false;
+                }
+                if (event.getRepeatCount() == 0) {
+                    pendingVirtualAltVk = keyboardTranslator.translate(keyCode, event.getDeviceId());
+                    pendingVirtualAltModifiers = getModifierState(event);
+                    discardedVirtualAlt = false;
+                }
                 return true;
             }
 
             // Let this method take duplicate key down events
-            if (handleSpecialKeys(event.getKeyCode(), true)) {
+            if (handleSpecialKeys(keyCode, true)) {
                 return true;
             }
 
@@ -1693,53 +1793,78 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 return false;
             }
 
-            int unicodeChar = event.getUnicodeChar();
-            if ((unicodeChar & KeyCharacterMap.COMBINING_ACCENT) == 0 && (unicodeChar & KeyCharacterMap.COMBINING_ACCENT_MASK) != 0) {
-                unicodeChar = unicodeChar & KeyCharacterMap.COMBINING_ACCENT_MASK;
-                com.limelight.binding.input.HostKeyboardLayoutTranslator.TranslationResult override = 
-                    com.limelight.binding.input.HostKeyboardLayoutTranslator.translate(hostLayout, unicodeChar);
+            int rawUnicode = event.getUnicodeChar();
+            int unicodeChar = ((rawUnicode & KeyCharacterMap.COMBINING_ACCENT) == 0)
+                    ? (rawUnicode & KeyCharacterMap.COMBINING_ACCENT_MASK)
+                    : 0;
 
-                if (override != null) {
-                    // Eat repeat down events
-                    if (event.getRepeatCount() > 0) {
-                        return true;
-                    }
-                    boolean hostShiftDown = (getModifierState(event) & com.limelight.nvstream.input.KeyboardPacket.MODIFIER_SHIFT) != 0;
-                    if (override.sendAsUtf8) {
-                        if (hostShiftDown) {
-                            conn.sendKeyboardInput((short) 0x80A0, com.limelight.nvstream.input.KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
-                            conn.sendKeyboardInput((short) 0x80A1, com.limelight.nvstream.input.KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
-                        }
-                        conn.sendUtf8Text(new String(Character.toChars(unicodeChar)));
-                        return true;
-                    }
-                    byte modifier = (byte) (getModifierState(event) & ~(com.limelight.nvstream.input.KeyboardPacket.MODIFIER_ALT | com.limelight.nvstream.input.KeyboardPacket.MODIFIER_SHIFT));
-                    if (override.requiresShift) {
-                        modifier = (byte) (modifier | com.limelight.nvstream.input.KeyboardPacket.MODIFIER_SHIFT);
-                        if (!hostShiftDown) {
-                            conn.sendKeyboardInput((short) 0x80A0, com.limelight.nvstream.input.KeyboardPacket.KEY_DOWN, modifier, (byte) 0);
-                        }
-                    } else if (hostShiftDown) {
-                        conn.sendKeyboardInput((short) 0x80A0, com.limelight.nvstream.input.KeyboardPacket.KEY_UP, modifier, (byte) 0);
-                        conn.sendKeyboardInput((short) 0x80A1, com.limelight.nvstream.input.KeyboardPacket.KEY_UP, modifier, (byte) 0);
-                    }
-                    short translatedVk = (short) (0x8000 | override.vkCode);
-                    conn.sendKeyboardInput(translatedVk, com.limelight.nvstream.input.KeyboardPacket.KEY_DOWN, modifier, (byte) 0);
+            HostKeyboardLayoutTranslator.TranslationResult override =
+                    unicodeChar != 0 ? HostKeyboardLayoutTranslator.translate(hostLayout, unicodeChar) : null;
+
+            // Detect Virtual.kcm's synthetic Alt+Letter producing a non-ASCII translated character
+            boolean isSyntheticVirtualAltChar = event.getDeviceId() <= 0 &&
+                    event.isAltPressed() &&
+                    !event.isCtrlPressed() &&
+                    !event.isMetaPressed() &&
+                    unicodeChar > 0x7F &&
+                    override != null;
+
+            if (pendingVirtualAltVk != 0 && !isAltKey) {
+                if (isSyntheticVirtualAltChar) {
+                    // Drop the deferred synthetic Alt so Windows never sees a lone Alt tap
+                    pendingVirtualAltVk = 0;
+                    discardedVirtualAlt = true;
+                } else {
+                    flushPendingVirtualAltDown();
+                }
+            }
+
+            // Never translate characters into host layout overrides when a real shortcut modifier
+            // (Ctrl, Meta/Win, or non-synthetic Alt) is pressed: shortcuts like Win+I, Ctrl+I,
+            // Alt+., Alt+C must pass through as raw VK chords with their modifiers intact.
+            boolean hasShortcutModifier = event.isCtrlPressed() || event.isMetaPressed() ||
+                    (event.isAltPressed() && !isSyntheticVirtualAltChar);
+
+            if (!hasShortcutModifier && override != null) {
+                // Eat repeat down events
+                if (event.getRepeatCount() > 0) {
                     return true;
                 }
+                boolean hostShiftDown = (getModifierState(event) & KeyboardPacket.MODIFIER_SHIFT) != 0;
+                if (override.sendAsUtf8) {
+                    if (hostShiftDown) {
+                        sendHostKey((short) 0x80A0, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
+                        sendHostKey((short) 0x80A1, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
+                    }
+                    sendHostUtf8(new String(Character.toChars(unicodeChar)));
+                    return true;
+                }
+                byte modifier = (byte) (getModifierState(event) & ~(KeyboardPacket.MODIFIER_ALT | KeyboardPacket.MODIFIER_SHIFT));
+                if (override.requiresShift) {
+                    modifier = (byte) (modifier | KeyboardPacket.MODIFIER_SHIFT);
+                    if (!hostShiftDown) {
+                        sendHostSyntheticShift(KeyboardPacket.KEY_DOWN, modifier);
+                    }
+                } else if (hostShiftDown) {
+                    sendHostKey((short) 0x80A0, KeyboardPacket.KEY_UP, modifier, (byte) 0);
+                    sendHostKey((short) 0x80A1, KeyboardPacket.KEY_UP, modifier, (byte) 0);
+                }
+                short translatedVk = (short) (0x8000 | override.vkCode);
+                sendHostKey(translatedVk, KeyboardPacket.KEY_DOWN, modifier, (byte) 0);
+                return true;
             }
 
             // We'll send it as a raw key event if we have a key mapping, otherwise we'll send it
             // as UTF-8 text (if it's a printable character).
-            short translated = keyboardTranslator.translate(event.getKeyCode(), event.getDeviceId());
+            short translated = keyboardTranslator.translate(keyCode, event.getDeviceId());
             if (translated == 0) {
                 // Make sure it has a valid Unicode representation and it's not a dead character
                 // (which we don't support). If those are true, we can send it as UTF-8 text.
                 //
                 // NB: We need to be sure this happens before the getRepeatCount() check because
                 // UTF-8 events don't auto-repeat on the host side.
-                if ((event.getUnicodeChar() & KeyCharacterMap.COMBINING_ACCENT) == 0 && (event.getUnicodeChar() & KeyCharacterMap.COMBINING_ACCENT_MASK) != 0) {
-                    conn.sendUtf8Text("" + (char) (event.getUnicodeChar() & KeyCharacterMap.COMBINING_ACCENT_MASK));
+                if (unicodeChar != 0) {
+                    sendHostUtf8(new String(Character.toChars(unicodeChar)));
                     return true;
                 }
 
@@ -1751,8 +1876,24 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 return true;
             }
 
-            conn.sendKeyboardInput(translated, KeyboardPacket.KEY_DOWN, getModifierState(event),
-                    keyboardTranslator.hasNormalizedMapping(event.getKeyCode(), event.getDeviceId()) ? 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+            // Many soft keyboards (Unexpected Keyboard, Hacker's Keyboard, FlorisBoard, Gboard,
+            // NextBoard's paste shortcut) send KeyEvents with META_CTRL_ON / META_ALT_ON /
+            // META_META_ON / META_SHIFT_ON without separate modifier KEY_DOWN/KEY_UP events.
+            // Sunshine requires explicit modifier KEY_DOWN packets on Windows, so synthesize any
+            // missing modifiers before this key and release them on handleKeyUp.
+            if (!KeyEvent.isModifierKey(keyCode)) {
+                int eventMetaMods = extractEventMetaModifiers(event);
+                if (isSyntheticVirtualAltChar) {
+                    eventMetaMods &= ~KeyboardPacket.MODIFIER_ALT;
+                }
+                int missingMods = eventMetaMods & ~this.modifierFlags;
+                if (missingMods != 0) {
+                    pressSyntheticChordModifiers(keyCode, missingMods);
+                }
+            }
+
+            sendHostKey(translated, KeyboardPacket.KEY_DOWN, getModifierState(event),
+                    keyboardTranslator.hasNormalizedMapping(keyCode, event.getDeviceId()) ? (byte) 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
         }
 
         return true;
@@ -1802,17 +1943,42 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
         // Try the keyboard handler if it wasn't handled as a game controller
         if (!handled) {
-            android.content.SharedPreferences prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(this);
-            String hostLayout = com.limelight.binding.input.HostKeyboardLayoutTranslator.resolveLayout(
-                    prefs.getString("list_host_keyboard_layout", "auto"));
+            String hostLayout = HostKeyboardLayoutTranslator.resolveLayout(prefConfig.hostKeyboardLayout);
+            int keyCode = event.getKeyCode();
+            boolean isAltKey = keyCode == KeyEvent.KEYCODE_ALT_LEFT || keyCode == KeyEvent.KEYCODE_ALT_RIGHT;
+            boolean isNonUsLayout = !"auto".equals(hostLayout) && !"en_US".equals(hostLayout);
 
-            if (!"auto".equals(hostLayout) && event.getDeviceId() <= 0 &&
-                    (event.getKeyCode() == KeyEvent.KEYCODE_ALT_LEFT || event.getKeyCode() == KeyEvent.KEYCODE_ALT_RIGHT)) {
-                return true;
-            }
-
-            if (handleSpecialKeys(event.getKeyCode(), false)) {
-                return true;
+            if (isNonUsLayout && event.getDeviceId() <= 0 && isAltKey &&
+                    (streamView == null || !streamView.isImeTextModeEnabled())) {
+                if (handleSpecialKeys(keyCode, false)) {
+                    pendingVirtualAltVk = 0;
+                    discardedVirtualAlt = false;
+                    return true;
+                }
+                if (!grabbedInput) {
+                    pendingVirtualAltVk = 0;
+                    discardedVirtualAlt = false;
+                    return false;
+                }
+                if (discardedVirtualAlt) {
+                    discardedVirtualAlt = false;
+                    pendingVirtualAltVk = 0;
+                    return true;
+                }
+                if (pendingVirtualAltVk != 0) {
+                    // Standalone virtual Alt tap (no chord key followed)
+                    short vk = pendingVirtualAltVk;
+                    byte mod = pendingVirtualAltModifiers;
+                    pendingVirtualAltVk = 0;
+                    sendHostKey(vk, KeyboardPacket.KEY_DOWN, mod, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+                    sendHostKey(vk, KeyboardPacket.KEY_UP, getModifierState(event), MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+                    return true;
+                }
+                // Otherwise Alt DOWN was already flushed for a chord; send normal KEY_UP below
+            } else {
+                if (handleSpecialKeys(keyCode, false)) {
+                    return true;
+                }
             }
 
             // Pass through keyboard input if we're not grabbing
@@ -1820,43 +1986,170 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 return false;
             }
 
-            int unicodeChar = event.getUnicodeChar();
-            if ((unicodeChar & KeyCharacterMap.COMBINING_ACCENT) == 0 && (unicodeChar & KeyCharacterMap.COMBINING_ACCENT_MASK) != 0) {
-                unicodeChar = unicodeChar & KeyCharacterMap.COMBINING_ACCENT_MASK;
-                com.limelight.binding.input.HostKeyboardLayoutTranslator.TranslationResult override = 
-                    com.limelight.binding.input.HostKeyboardLayoutTranslator.translate(hostLayout, unicodeChar);
+            int rawUnicode = event.getUnicodeChar();
+            int unicodeChar = ((rawUnicode & KeyCharacterMap.COMBINING_ACCENT) == 0)
+                    ? (rawUnicode & KeyCharacterMap.COMBINING_ACCENT_MASK)
+                    : 0;
+            HostKeyboardLayoutTranslator.TranslationResult override =
+                    unicodeChar != 0 ? HostKeyboardLayoutTranslator.translate(hostLayout, unicodeChar) : null;
 
-                if (override != null) {
-                    if (override.sendAsUtf8) {
-                        return true;
-                    }
-                    boolean hostShiftDown = (getModifierState(event) & com.limelight.nvstream.input.KeyboardPacket.MODIFIER_SHIFT) != 0;
-                    byte modifier = (byte) (getModifierState(event) & ~(com.limelight.nvstream.input.KeyboardPacket.MODIFIER_ALT | com.limelight.nvstream.input.KeyboardPacket.MODIFIER_SHIFT));
-                    if (override.requiresShift) {
-                        modifier = (byte) (modifier | com.limelight.nvstream.input.KeyboardPacket.MODIFIER_SHIFT);
-                    }
-                    short translatedVk = (short) (0x8000 | override.vkCode);
-                    conn.sendKeyboardInput(translatedVk, com.limelight.nvstream.input.KeyboardPacket.KEY_UP, modifier, (byte) 0);
-                    if (override.requiresShift && !hostShiftDown) {
-                        conn.sendKeyboardInput((short) 0x80A0, com.limelight.nvstream.input.KeyboardPacket.KEY_UP,
-                                (byte) (modifier & ~com.limelight.nvstream.input.KeyboardPacket.MODIFIER_SHIFT), (byte) 0);
-                    }
+            boolean isSyntheticVirtualAltChar = event.getDeviceId() <= 0 &&
+                    event.isAltPressed() &&
+                    !event.isCtrlPressed() &&
+                    !event.isMetaPressed() &&
+                    unicodeChar > 0x7F &&
+                    override != null;
+            boolean hasShortcutModifier = event.isCtrlPressed() || event.isMetaPressed() ||
+                    (event.isAltPressed() && !isSyntheticVirtualAltChar);
+
+            if (!hasShortcutModifier && override != null) {
+                if (override.sendAsUtf8) {
                     return true;
                 }
+                boolean hostShiftDown = (getModifierState(event) & KeyboardPacket.MODIFIER_SHIFT) != 0;
+                byte modifier = (byte) (getModifierState(event) & ~(KeyboardPacket.MODIFIER_ALT | KeyboardPacket.MODIFIER_SHIFT));
+                if (override.requiresShift) {
+                    modifier = (byte) (modifier | KeyboardPacket.MODIFIER_SHIFT);
+                }
+                short translatedVk = (short) (0x8000 | override.vkCode);
+                sendHostKey(translatedVk, KeyboardPacket.KEY_UP, modifier, (byte) 0);
+                if (override.requiresShift && !hostShiftDown) {
+                    sendHostSyntheticShift(KeyboardPacket.KEY_UP,
+                            (byte) (modifier & ~KeyboardPacket.MODIFIER_SHIFT));
+                }
+                return true;
             }
 
-            short translated = keyboardTranslator.translate(event.getKeyCode(), event.getDeviceId());
+            short translated = keyboardTranslator.translate(keyCode, event.getDeviceId());
             if (translated == 0) {
+                releaseSyntheticChordModifiers(keyCode);
                 // If we sent this event as UTF-8 on key down, also report that it was handled
                 // when we get the key up event for it.
-                return (event.getUnicodeChar() & KeyCharacterMap.COMBINING_ACCENT) == 0 && (event.getUnicodeChar() & KeyCharacterMap.COMBINING_ACCENT_MASK) != 0;
+                return unicodeChar != 0;
             }
 
-            conn.sendKeyboardInput(translated, KeyboardPacket.KEY_UP, getModifierState(event),
-                    keyboardTranslator.hasNormalizedMapping(event.getKeyCode(), event.getDeviceId()) ? 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+            sendHostKey(translated, KeyboardPacket.KEY_UP, getModifierState(event),
+                    keyboardTranslator.hasNormalizedMapping(keyCode, event.getDeviceId()) ? (byte) 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+            releaseSyntheticChordModifiers(keyCode);
         }
 
         return true;
+    }
+
+    private void flushPendingVirtualAltDown() {
+        if (pendingVirtualAltVk != 0) {
+            short vk = pendingVirtualAltVk;
+            byte mod = pendingVirtualAltModifiers;
+            pendingVirtualAltVk = 0;
+            sendHostKey(vk, KeyboardPacket.KEY_DOWN, mod, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+        }
+    }
+
+    private static int extractEventMetaModifiers(KeyEvent event) {
+        int mods = 0;
+        if (event.isCtrlPressed()) {
+            mods |= KeyboardPacket.MODIFIER_CTRL;
+        }
+        if (event.isAltPressed()) {
+            mods |= KeyboardPacket.MODIFIER_ALT;
+        }
+        if (event.isShiftPressed()) {
+            mods |= KeyboardPacket.MODIFIER_SHIFT;
+        }
+        if (event.isMetaPressed()) {
+            mods |= KeyboardPacket.MODIFIER_META;
+        }
+        return mods;
+    }
+
+    private void pressSyntheticChordModifiers(int keyCode, int missingMods) {
+        int existing = syntheticChordModifiers.get(keyCode, 0);
+        int toPress = missingMods & ~existing;
+        if (toPress == 0) {
+            return;
+        }
+        byte activeMods = (byte) (this.modifierFlags | existing);
+        if ((toPress & KeyboardPacket.MODIFIER_CTRL) != 0) {
+            activeMods |= KeyboardPacket.MODIFIER_CTRL;
+            sendHostKey((short) 0x80A2, KeyboardPacket.KEY_DOWN, activeMods, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+        }
+        if ((toPress & KeyboardPacket.MODIFIER_ALT) != 0) {
+            activeMods |= KeyboardPacket.MODIFIER_ALT;
+            sendHostKey((short) 0x80A4, KeyboardPacket.KEY_DOWN, activeMods, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+        }
+        if ((toPress & KeyboardPacket.MODIFIER_SHIFT) != 0) {
+            activeMods |= KeyboardPacket.MODIFIER_SHIFT;
+            sendHostSyntheticShift(KeyboardPacket.KEY_DOWN, activeMods);
+        }
+        if ((toPress & KeyboardPacket.MODIFIER_META) != 0) {
+            activeMods |= KeyboardPacket.MODIFIER_META;
+            sendHostKey((short) 0x805B, KeyboardPacket.KEY_DOWN, activeMods, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+        }
+        syntheticChordModifiers.put(keyCode, existing | toPress);
+    }
+
+    private void releaseSyntheticChordModifiers(int keyCode) {
+        int mods = syntheticChordModifiers.get(keyCode, 0);
+        if (mods == 0) {
+            return;
+        }
+        syntheticChordModifiers.delete(keyCode);
+        releaseModifierBits(mods);
+    }
+
+    private void releaseAllSyntheticModifiers() {
+        int combined = 0;
+        for (int i = 0; i < syntheticChordModifiers.size(); i++) {
+            combined |= syntheticChordModifiers.valueAt(i);
+        }
+        syntheticChordModifiers.clear();
+        if (combined != 0 && conn != null) {
+            releaseModifierBits(combined);
+        }
+    }
+
+    private void releaseModifierBits(int mods) {
+        byte remaining = (byte) (this.modifierFlags | mods);
+        if ((mods & KeyboardPacket.MODIFIER_META) != 0) {
+            remaining &= ~KeyboardPacket.MODIFIER_META;
+            sendHostKey((short) 0x805B, KeyboardPacket.KEY_UP, remaining, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+        }
+        if ((mods & KeyboardPacket.MODIFIER_SHIFT) != 0) {
+            remaining &= ~KeyboardPacket.MODIFIER_SHIFT;
+            sendHostSyntheticShift(KeyboardPacket.KEY_UP, remaining);
+        }
+        if ((mods & KeyboardPacket.MODIFIER_ALT) != 0) {
+            remaining &= ~KeyboardPacket.MODIFIER_ALT;
+            sendHostKey((short) 0x80A4, KeyboardPacket.KEY_UP, remaining, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+        }
+        if ((mods & KeyboardPacket.MODIFIER_CTRL) != 0) {
+            remaining &= ~KeyboardPacket.MODIFIER_CTRL;
+            sendHostKey((short) 0x80A2, KeyboardPacket.KEY_UP, remaining, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+        }
+    }
+
+    private void sendHostKey(short keyCode, byte keyAction, byte modifiers, byte flags) {
+        if (hostInputDispatcher != null) {
+            hostInputDispatcher.enqueueKey(keyCode, keyAction, modifiers, flags);
+        } else if (conn != null) {
+            conn.sendKeyboardInput(keyCode, keyAction, modifiers, flags);
+        }
+    }
+
+    private void sendHostSyntheticShift(byte keyAction, byte modifiers) {
+        if (hostInputDispatcher != null) {
+            hostInputDispatcher.enqueueSyntheticShift(keyAction, modifiers);
+        } else if (conn != null) {
+            conn.sendKeyboardInput((short) 0x80A0, keyAction, modifiers, (byte) 0);
+        }
+    }
+
+    private void sendHostUtf8(String text) {
+        if (hostInputDispatcher != null) {
+            hostInputDispatcher.enqueueUtf8Text(text);
+        } else if (conn != null) {
+            conn.sendUtf8Text(text);
+        }
     }
 
     @Override
@@ -1876,78 +2169,80 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         if (event.getKeyCode() != KeyEvent.KEYCODE_UNKNOWN || event.getCharacters() == null) {
             return false;
         }
+        if (!grabbedInput) {
+            return false;
+        }
 
-        sendTextToHost(event.getCharacters(), getModifierState(event));
+        sendTextToHost(event.getCharacters(), (byte) (getModifierState(event) & KeyboardPacket.MODIFIER_SHIFT));
         return true;
     }
 
     // Sends a string of characters to the host, honoring the configured host keyboard layout.
     // Characters that map to a virtual key are sent on the keyboard channel (which avoids the
     // 50ms flush sleep in LiSendUtf8TextEvent and stays strictly ordered with backspaces);
-    // everything else is batched as UTF-8 text.
+    // everything else is batched as UTF-8 text. All packets go through HostInputDispatcher
+    // so arbitrarily large pastes (100,000+ chars) never overflow moonlight-common-c's queue.
     private void sendTextToHost(String chars, byte baseModifiers) {
-        android.content.SharedPreferences prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(this);
-        String hostLayout = com.limelight.binding.input.HostKeyboardLayoutTranslator.resolveLayout(
-                prefs.getString("list_host_keyboard_layout", "auto"));
+        String hostLayout = HostKeyboardLayoutTranslator.resolveLayout(prefConfig.hostKeyboardLayout);
 
-        boolean hostShiftDown = (baseModifiers & com.limelight.nvstream.input.KeyboardPacket.MODIFIER_SHIFT) != 0;
+        boolean hostShiftDown = (baseModifiers & KeyboardPacket.MODIFIER_SHIFT) != 0;
         StringBuilder utf8Batch = null;
 
         for (int i = 0; i < chars.length(); ) {
             int c = chars.codePointAt(i);
             i += Character.charCount(c);
 
-            com.limelight.binding.input.HostKeyboardLayoutTranslator.TranslationResult override = 
-                com.limelight.binding.input.HostKeyboardLayoutTranslator.translate(hostLayout, c);
+            HostKeyboardLayoutTranslator.TranslationResult override =
+                    HostKeyboardLayoutTranslator.translate(hostLayout, c);
 
             if (override == null) {
                 if (c >= 'a' && c <= 'z') {
-                    override = new com.limelight.binding.input.HostKeyboardLayoutTranslator.TranslationResult(
+                    override = new HostKeyboardLayoutTranslator.TranslationResult(
                             (short) ('A' + (c - 'a')), false);
                 } else if (c >= 'A' && c <= 'Z') {
-                    override = new com.limelight.binding.input.HostKeyboardLayoutTranslator.TranslationResult(
+                    override = new HostKeyboardLayoutTranslator.TranslationResult(
                             (short) c, true);
                 } else if (c >= '0' && c <= '9') {
-                    override = new com.limelight.binding.input.HostKeyboardLayoutTranslator.TranslationResult(
+                    override = new HostKeyboardLayoutTranslator.TranslationResult(
                             (short) c, false);
                 } else if (c == ' ') {
-                    override = new com.limelight.binding.input.HostKeyboardLayoutTranslator.TranslationResult(
+                    override = new HostKeyboardLayoutTranslator.TranslationResult(
                             (short) 0x20, false);
                 } else if (c == '\t') {
-                    override = new com.limelight.binding.input.HostKeyboardLayoutTranslator.TranslationResult(
+                    override = new HostKeyboardLayoutTranslator.TranslationResult(
                             (short) 0x09, false);
                 }
             }
 
             if (override != null && !override.sendAsUtf8) {
                 if (utf8Batch != null && utf8Batch.length() > 0) {
-                    conn.sendUtf8Text(utf8Batch.toString());
+                    sendHostUtf8(utf8Batch.toString());
                     utf8Batch.setLength(0);
                 }
 
-                byte modifier = (byte) (baseModifiers & ~(com.limelight.nvstream.input.KeyboardPacket.MODIFIER_ALT | com.limelight.nvstream.input.KeyboardPacket.MODIFIER_SHIFT));
+                byte modifier = 0;
                 if (override.requiresShift) {
-                    modifier = (byte) (modifier | com.limelight.nvstream.input.KeyboardPacket.MODIFIER_SHIFT);
+                    modifier = KeyboardPacket.MODIFIER_SHIFT;
                     if (!hostShiftDown) {
-                        conn.sendKeyboardInput((short) 0x80A0, com.limelight.nvstream.input.KeyboardPacket.KEY_DOWN, modifier, (byte) 0);
+                        sendHostSyntheticShift(KeyboardPacket.KEY_DOWN, modifier);
                     }
                 } else if (hostShiftDown) {
-                    conn.sendKeyboardInput((short) 0x80A0, com.limelight.nvstream.input.KeyboardPacket.KEY_UP, modifier, (byte) 0);
-                    conn.sendKeyboardInput((short) 0x80A1, com.limelight.nvstream.input.KeyboardPacket.KEY_UP, modifier, (byte) 0);
+                    sendHostKey((short) 0x80A0, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
+                    sendHostKey((short) 0x80A1, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
+                    hostShiftDown = false;
                 }
                 short translatedVk = (short) (0x8000 | override.vkCode);
 
-                conn.sendKeyboardInput(translatedVk, com.limelight.nvstream.input.KeyboardPacket.KEY_DOWN, modifier, (byte) 0);
-                conn.sendKeyboardInput(translatedVk, com.limelight.nvstream.input.KeyboardPacket.KEY_UP, modifier, (byte) 0);
+                sendHostKey(translatedVk, KeyboardPacket.KEY_DOWN, modifier, (byte) 0);
+                sendHostKey(translatedVk, KeyboardPacket.KEY_UP, modifier, (byte) 0);
 
                 if (override.requiresShift && !hostShiftDown) {
-                    conn.sendKeyboardInput((short) 0x80A0, com.limelight.nvstream.input.KeyboardPacket.KEY_UP,
-                            (byte) (modifier & ~com.limelight.nvstream.input.KeyboardPacket.MODIFIER_SHIFT), (byte) 0);
+                    sendHostSyntheticShift(KeyboardPacket.KEY_UP, (byte) 0);
                 }
             } else {
                 if (hostShiftDown) {
-                    conn.sendKeyboardInput((short) 0x80A0, com.limelight.nvstream.input.KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
-                    conn.sendKeyboardInput((short) 0x80A1, com.limelight.nvstream.input.KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
+                    sendHostKey((short) 0x80A0, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
+                    sendHostKey((short) 0x80A1, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
                     hostShiftDown = false;
                 }
                 if (utf8Batch == null) {
@@ -1958,7 +2253,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         }
 
         if (utf8Batch != null && utf8Batch.length() > 0) {
-            conn.sendUtf8Text(utf8Batch.toString());
+            sendHostUtf8(utf8Batch.toString());
         }
     }
 
@@ -1966,9 +2261,17 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     private void tapHostVirtualKey(int vk, int count) {
         short keyMap = (short) (0x8000 | vk);
         for (int i = 0; i < count; i++) {
-            conn.sendKeyboardInput(keyMap, KeyboardPacket.KEY_DOWN, (byte) 0, (byte) 0);
-            conn.sendKeyboardInput(keyMap, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
+            sendHostKey(keyMap, KeyboardPacket.KEY_DOWN, (byte) 0, (byte) 0);
+            sendHostKey(keyMap, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
         }
+    }
+
+    private void sendCtrlChord(int vk) {
+        short keyMap = (short) (0x8000 | vk);
+        sendHostKey((short) 0x80A2, KeyboardPacket.KEY_DOWN, KeyboardPacket.MODIFIER_CTRL, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+        sendHostKey(keyMap, KeyboardPacket.KEY_DOWN, KeyboardPacket.MODIFIER_CTRL, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+        sendHostKey(keyMap, KeyboardPacket.KEY_UP, KeyboardPacket.MODIFIER_CTRL, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+        sendHostKey((short) 0x80A2, KeyboardPacket.KEY_UP, (byte) 0, MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
     }
 
     // Receives text edits from the soft keyboard in smart keyboard mode
@@ -1982,7 +2285,8 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         @Override
         public void sendText(String text) {
             if (conn != null && grabbedInput) {
-                sendTextToHost(text, getModifierState());
+                // Only pass live Shift so we know whether to release it; never leak Ctrl/Alt/Meta into text
+                sendTextToHost(text, (byte) (getModifierState() & KeyboardPacket.MODIFIER_SHIFT));
             }
         }
 
@@ -2018,7 +2322,242 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         public boolean sendImeKeyEvent(KeyEvent event) {
             return onKey(streamView, event.getKeyCode(), event);
         }
+
+        @Override
+        public boolean sendContextMenuAction(int actionId) {
+            if (conn == null || !grabbedInput) {
+                return false;
+            }
+            if (actionId == android.R.id.selectAll) {
+                sendCtrlChord('A');
+                return true;
+            } else if (actionId == android.R.id.cut) {
+                sendCtrlChord('X');
+                return true;
+            } else if (actionId == android.R.id.copy) {
+                sendCtrlChord('C');
+                return true;
+            } else if (actionId == android.R.id.paste || actionId == android.R.id.pasteAsPlainText) {
+                sendCtrlChord('V');
+                return true;
+            } else if (actionId == android.R.id.undo) {
+                sendCtrlChord('Z');
+                return true;
+            } else if (actionId == android.R.id.redo) {
+                sendCtrlChord('Y');
+                return true;
+            }
+            return false;
+        }
     };
+
+    // ---------------------------------------------------------------------------------------
+    // Attect Floating Menu Quick Settings (persisted to SharedPreferences & live-applied)
+    // ---------------------------------------------------------------------------------------
+
+    private void syncAttectQuickSettingsState() {
+        String audioShort;
+        if (prefConfig.playClientAudio && prefConfig.playHostAudio) {
+            audioShort = getString(R.string.audio_output_both);
+        } else if (prefConfig.playClientAudio) {
+            audioShort = getString(R.string.audio_output_client);
+        } else if (prefConfig.playHostAudio) {
+            audioShort = getString(R.string.audio_output_host);
+        } else {
+            audioShort = getString(R.string.audio_output_none);
+        }
+        // Keep the chip label crisp
+        int parenIdx = audioShort.indexOf('(');
+        if (parenIdx > 0) {
+            audioShort = audioShort.substring(0, parenIdx).trim();
+        }
+
+        String layoutVal = prefConfig.hostKeyboardLayout != null ? prefConfig.hostKeyboardLayout : PreferenceConfiguration.DEFAULT_HOST_KEYBOARD_LAYOUT;
+        String layoutShort;
+        switch (layoutVal) {
+            case "en_US": layoutShort = "US"; break;
+            case "tr_TR": layoutShort = "TR"; break;
+            case "de_DE": layoutShort = "DE"; break;
+            case "fr_FR": layoutShort = "FR"; break;
+            case "es_ES": layoutShort = "ES"; break;
+            case "it_IT": layoutShort = "IT"; break;
+            default: layoutShort = "Auto"; break;
+        }
+
+        updateQuickSettingsState(new QuickSettingsState(
+                prefConfig.smartKeyboard,
+                prefConfig.absoluteMouseMode,
+                prefConfig.playClientAudio,
+                prefConfig.playHostAudio,
+                audioShort,
+                layoutVal,
+                layoutShort
+        ));
+    }
+
+    private void toggleSmartKeyboardInStream() {
+        boolean enabled = !prefConfig.smartKeyboard;
+        prefConfig.smartKeyboard = enabled;
+        PreferenceManager.getDefaultSharedPreferences(this)
+                .edit()
+                .putBoolean(PreferenceConfiguration.SMART_KEYBOARD_PREF_STRING, enabled)
+                .apply();
+        if (streamView != null) {
+            streamView.setImeTextMode(enabled, enabled ? imeTextSink : null);
+        }
+        syncAttectQuickSettingsState();
+        Toast.makeText(this,
+                getString(R.string.title_checkbox_smart_keyboard) + ": " + (enabled ? "ON" : "OFF"),
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private void toggleRemoteMouseModeInStream() {
+        boolean enabled = !prefConfig.absoluteMouseMode;
+        prefConfig.absoluteMouseMode = enabled;
+        PreferenceManager.getDefaultSharedPreferences(this)
+                .edit()
+                .putBoolean(PreferenceConfiguration.ABSOLUTE_MOUSE_MODE_PREF_STRING, enabled)
+                .apply();
+        syncAttectQuickSettingsState();
+        Toast.makeText(this,
+                getString(R.string.title_checkbox_absolute_mouse_mode) + ": " + (enabled ? "ON" : "OFF"),
+                Toast.LENGTH_SHORT).show();
+    }
+
+    private void showInStreamAudioOutputDialog() {
+        final boolean[] checked = new boolean[] {
+                prefConfig.playClientAudio,
+                prefConfig.playHostAudio
+        };
+        final CharSequence[] labels = new CharSequence[] {
+                getString(R.string.audio_output_client),
+                getString(R.string.audio_output_host)
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.title_audio_output)
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                    if (which >= 0 && which < checked.length) {
+                        checked[which] = isChecked;
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (dialog, which) ->
+                        applyInStreamAudioOutput(checked[0], checked[1]))
+                .show();
+    }
+
+    private void applyInStreamAudioOutput(boolean clientEnabled, boolean hostEnabled) {
+        boolean hostChanged = prefConfig.playHostAudio != hostEnabled;
+        prefConfig.playClientAudio = clientEnabled;
+        prefConfig.playHostAudio = hostEnabled;
+
+        PreferenceManager.getDefaultSharedPreferences(this)
+                .edit()
+                .putBoolean(PreferenceConfiguration.CLIENT_AUDIO_PREF_STRING, clientEnabled)
+                .putBoolean(PreferenceConfiguration.HOST_AUDIO_PREF_STRING, hostEnabled)
+                .apply();
+
+        if (audioRenderer != null) {
+            audioRenderer.setClientAudioEnabled(clientEnabled);
+        }
+
+        syncAttectQuickSettingsState();
+
+        if (hostChanged && (connected || connecting)) {
+            reconnectForHostAudioChange();
+        }
+    }
+
+    /**
+     * Sunshine/Apollo parses {@code localAudioPlayMode} on {@code /resume} when no RTSP session is
+     * active. Cleanly stop the current transport (leaving the running PC app untouched) and
+     * recreate Game so it immediately resumes with the updated host audio setting (~1s).
+     */
+    private void reconnectForHostAudioChange() {
+        if (reconnectingForHostAudio || conn == null) {
+            return;
+        }
+        reconnectingForHostAudio = true;
+        connected = false;
+        connecting = false;
+        updatePipAutoEnter();
+
+        if (hostInputDispatcher != null) {
+            hostInputDispatcher.cancelPending();
+        }
+        if (controllerHandler != null) {
+            controllerHandler.stop();
+        }
+        if (decoderRenderer != null) {
+            decoderRenderer.prepareForStop();
+        }
+
+        if (spinner == null) {
+            spinner = SpinnerDialog.displayDialog(this,
+                    getResources().getString(R.string.title_audio_output),
+                    getResources().getString(R.string.conn_establishing_msg),
+                    false);
+        }
+
+        final NvConnection oldConn = conn;
+        new Thread(() -> {
+            oldConn.stop();
+            try {
+                // Brief grace period so Sunshine's rtsp_stream::session_count() reaches 0
+                Thread.sleep(150);
+            } catch (InterruptedException ignored) {
+            }
+            runOnUiThread(() -> {
+                if (spinner != null) {
+                    spinner.dismiss();
+                    spinner = null;
+                }
+                if (!isFinishing() && !isDestroyed()) {
+                    recreate();
+                }
+            });
+        }, "HostAudioReconnect").start();
+    }
+
+    private void showInStreamKeyboardLayoutDialog() {
+        final String[] names = getResources().getStringArray(R.array.host_keyboard_layout_names);
+        final String[] values = getResources().getStringArray(R.array.host_keyboard_layout_values);
+        String current = prefConfig.hostKeyboardLayout != null
+                ? prefConfig.hostKeyboardLayout
+                : PreferenceConfiguration.DEFAULT_HOST_KEYBOARD_LAYOUT;
+        int checkedIndex = 0;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i].equals(current)) {
+                checkedIndex = i;
+                break;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.title_list_host_keyboard_layout)
+                .setSingleChoiceItems(names, checkedIndex, (dialog, which) -> {
+                    if (which >= 0 && which < values.length) {
+                        applyInStreamKeyboardLayout(values[which]);
+                    }
+                    dialog.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void applyInStreamKeyboardLayout(String layoutValue) {
+        if (layoutValue == null) {
+            layoutValue = PreferenceConfiguration.DEFAULT_HOST_KEYBOARD_LAYOUT;
+        }
+        prefConfig.hostKeyboardLayout = layoutValue;
+        PreferenceManager.getDefaultSharedPreferences(this)
+                .edit()
+                .putString(PreferenceConfiguration.HOST_KEYBOARD_LAYOUT_PREF_STRING, layoutValue)
+                .apply();
+        if (streamView != null) {
+            streamView.resetImeTextBuffer();
+        }
+        syncAttectQuickSettingsState();
+    }
 
     private TouchContext getTouchContext(int actionIndex) {
         if (actionIndex < touchContextMap.length) {
@@ -2032,35 +2571,43 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     public void toggleKeyboard() {
         LimeLog.info("Toggling keyboard overlay");
         InputMethodManager inputManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (streamView != null && streamView.isImeTextModeEnabled()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                WindowInsets rootInsets = streamView.getRootWindowInsets();
-                boolean imeVisible = rootInsets != null && rootInsets.isVisible(WindowInsets.Type.ime());
-                if (imeVisible) {
-                    if (!inputManager.hideSoftInputFromWindow(streamView.getWindowToken(), 0)) {
-                        inputManager.toggleSoftInput(0, 0);
-                    }
-                    return;
-                }
-
-                streamView.requestFocus();
-                inputManager.restartInput(streamView);
-                if (!inputManager.showSoftInput(streamView, 0)) {
-                    streamView.post(() -> {
-                        streamView.requestFocus();
-                        inputManager.restartInput(streamView);
-                        if (!inputManager.showSoftInput(streamView, 0)) {
-                            inputManager.toggleSoftInput(0, 0);
-                        }
-                    });
+        if (streamView != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsets rootInsets = streamView.getRootWindowInsets();
+            boolean imeVisible = rootInsets != null && rootInsets.isVisible(WindowInsets.Type.ime());
+            WindowInsetsController insetsController = streamView.getWindowInsetsController();
+            if (imeVisible) {
+                if (insetsController != null) {
+                    insetsController.hide(WindowInsets.Type.ime());
+                } else if (inputManager != null) {
+                    inputManager.hideSoftInputFromWindow(streamView.getWindowToken(), 0);
                 }
                 return;
             }
 
             streamView.requestFocus();
-            inputManager.restartInput(streamView);
+            if (streamView.isImeTextModeEnabled() && inputManager != null) {
+                inputManager.restartInput(streamView);
+            }
+            if (insetsController != null) {
+                insetsController.show(WindowInsets.Type.ime());
+            } else if (inputManager != null && !inputManager.showSoftInput(streamView, 0)) {
+                streamView.post(() -> {
+                    streamView.requestFocus();
+                    if (streamView.isImeTextModeEnabled()) {
+                        inputManager.restartInput(streamView);
+                    }
+                    inputManager.showSoftInput(streamView, 0);
+                });
+            }
+            return;
         }
-        inputManager.toggleSoftInput(0, 0);
+
+        if (streamView != null && streamView.isImeTextModeEnabled()) {
+            streamView.requestFocus();
+        }
+        if (inputManager != null) {
+            inputManager.toggleSoftInput(0, 0);
+        }
     }
 
     private byte getLiTouchTypeFromEvent(MotionEvent event) {
@@ -2808,6 +3355,10 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
     private void stopConnection() {
         pipActionHandler.removeCallbacksAndMessages(null);
+        if (hostInputDispatcher != null) {
+            hostInputDispatcher.cancelPending();
+        }
+        releaseAllSyntheticModifiers();
         if (connecting || connected) {
             connecting = connected = false;
             updatePipAutoEnter();
@@ -2872,6 +3423,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionTerminated(final int errorCode) {
+        if (reconnectingForHostAudio) {
+            return;
+        }
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
@@ -3098,9 +3652,8 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             UiHelper.notifyStreamConnecting(Game.this);
 
             decoderRenderer.setRenderTarget(holder);
-            AudioRenderer audioRenderer = prefConfig.playClientAudio
-                    ? new AndroidAudioRenderer(Game.this, prefConfig.enableAudioFx)
-                    : new SilentAudioRenderer();
+            audioRenderer = new SwitchableAudioRenderer(
+                    Game.this, prefConfig.enableAudioFx, prefConfig.playClientAudio);
             conn.start(audioRenderer,
                     decoderRenderer, Game.this);
         }
@@ -3151,7 +3704,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             throw new IllegalStateException("Surface destroyed before creation!");
         }
 
-        if (attemptedConnection) {
+        if (attemptedConnection && !reconnectingForHostAudio) {
             // Let the decoder know immediately that the surface is gone
             decoderRenderer.prepareForStop();
 
@@ -3192,6 +3745,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         }
 
         if (down) {
+            if (streamView != null) {
+                streamView.resetImeTextBuffer();
+            }
             conn.sendMouseButtonDown(buttonIndex);
         } else {
             conn.sendMouseButtonUp(buttonIndex);
@@ -3210,6 +3766,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
     @Override
     public void keyboardEvent(boolean buttonDown, short keyCode) {
+        if (buttonDown && streamView != null) {
+            streamView.resetImeTextBuffer();
+        }
         short keyMap = keyboardTranslator.translate(keyCode, -1);
         if (keyMap != 0) {
             // handleSpecialKeys() takes the Android keycode

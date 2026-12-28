@@ -339,7 +339,7 @@
                     </RelativeLayout>
                 </LinearLayout>
 
-                <!-- Row 3: Virtual Desktop Shortcuts -->
+                <!-- Row 3: Desktop & Live Stream Quick Controls -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -360,6 +360,8 @@
                             android:layout_centerInParent="true"
                             android:text="@string/virtual_key_desktop"
                             android:textSize="12sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
                             android:textColor="?attr/colorOnSurface" />
                     </RelativeLayout>
 
@@ -377,75 +379,107 @@
                             android:layout_centerInParent="true"
                             android:text="@string/virtual_key_task_view"
                             android:textSize="12sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
                             android:textColor="?attr/colorOnSurface" />
                     </RelativeLayout>
 
                     <RelativeLayout
-                        android:id="@+id/virtualKeyNewDesktop"
+                        android:id="@+id/quickAudioOutputMenu"
                         android:layout_width="0dp"
                         android:layout_height="@dimen/game_overflow_menu_height"
-                        android:layout_weight="1"
+                        android:layout_weight="1.2"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_primary_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
+                            android:id="@+id/quickAudioOutputText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_centerInParent="true"
-                            android:text="@string/virtual_key_new_desktop"
-                            android:textSize="12sp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="@string/quick_audio_output"
+                            android:textStyle="bold"
+                            android:textSize="11sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:textColor="?attr/colorOnSecondaryContainer" />
+                    </RelativeLayout>
+
+                    <RelativeLayout
+                        android:id="@+id/quickSmartKeyboardMenu"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/game_overflow_menu_height"
+                        android:layout_weight="1.2"
+                        android:layout_margin="3dp"
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <TextView
+                            android:id="@+id/quickSmartKeyboardText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_centerInParent="true"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="@string/quick_smart_keyboard"
+                            android:textSize="11sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
                             android:textColor="?attr/colorOnSurface" />
                     </RelativeLayout>
 
                     <RelativeLayout
-                        android:id="@+id/virtualKeyDeleteDesktop"
+                        android:id="@+id/quickRemoteMouseMenu"
                         android:layout_width="0dp"
                         android:layout_height="@dimen/game_overflow_menu_height"
-                        android:layout_weight="1"
+                        android:layout_weight="1.2"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
+                            android:id="@+id/quickRemoteMouseText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_centerInParent="true"
-                            android:text="@string/virtual_key_delete_desktop"
-                            android:textSize="12sp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="@string/quick_remote_mouse"
+                            android:textSize="11sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
                             android:textColor="?attr/colorOnSurface" />
                     </RelativeLayout>
 
                     <RelativeLayout
-                        android:id="@+id/virtualKeyLeftDesktop"
+                        android:id="@+id/quickKeyboardLayoutMenu"
                         android:layout_width="0dp"
                         android:layout_height="@dimen/game_overflow_menu_height"
-                        android:layout_weight="1"
+                        android:layout_weight="1.2"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_primary_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
+                            android:id="@+id/quickKeyboardLayoutText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_centerInParent="true"
-                            android:text="@string/virtual_key_left_desktop"
-                            android:textSize="12sp"
-                            android:textColor="?attr/colorOnSurface" />
-                    </RelativeLayout>
-
-                    <RelativeLayout
-                        android:id="@+id/virtualKeyRightDesktop"
-                        android:layout_width="0dp"
-                        android:layout_height="@dimen/game_overflow_menu_height"
-                        android:layout_weight="1"
-                        android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_centerInParent="true"
-                            android:text="@string/virtual_key_right_desktop"
-                            android:textSize="12sp"
-                            android:textColor="?attr/colorOnSurface" />
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="@string/quick_keyboard_layout"
+                            android:textStyle="bold"
+                            android:textSize="11sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:textColor="?attr/colorOnSecondaryContainer" />
                     </RelativeLayout>
                 </LinearLayout>
 

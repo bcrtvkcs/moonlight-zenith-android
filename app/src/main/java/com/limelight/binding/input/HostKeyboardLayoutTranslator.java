@@ -25,7 +25,9 @@ public class HostKeyboardLayoutTranslator {
     public static String resolveLayout(String layout) {
         if (layout == null || layout.equals("auto")) {
             String lang = Locale.getDefault().getLanguage();
-            if ("tr".equalsIgnoreCase(lang)) {
+            if ("en".equalsIgnoreCase(lang)) {
+                return "en_US";
+            } else if ("tr".equalsIgnoreCase(lang)) {
                 return "tr_TR";
             } else if ("de".equalsIgnoreCase(lang)) {
                 return "de_DE";
@@ -50,7 +52,48 @@ public class HostKeyboardLayoutTranslator {
         short vk = 0;
         boolean shift = false;
 
-        if (effectiveLayout.equals("tr_TR")) {
+        if (effectiveLayout.equals("en_US")) {
+            switch (unicodeChar) {
+                case '!': vk = 0x31; shift = true; break;
+                case '@': vk = 0x32; shift = true; break;
+                case '#': vk = 0x33; shift = true; break;
+                case '$': vk = 0x34; shift = true; break;
+                case '%': vk = 0x35; shift = true; break;
+                case '^': vk = 0x36; shift = true; break;
+                case '&': vk = 0x37; shift = true; break;
+                case '*': vk = 0x38; shift = true; break;
+                case '(': vk = 0x39; shift = true; break;
+                case ')': vk = 0x30; shift = true; break;
+                case '-': vk = 0xBD; break; // VK_OEM_MINUS
+                case '_': vk = 0xBD; shift = true; break;
+                case '=': vk = 0xBB; break; // VK_OEM_PLUS
+                case '+': vk = 0xBB; shift = true; break;
+                case '[': vk = 0xDB; break; // VK_OEM_4
+                case '{': vk = 0xDB; shift = true; break;
+                case ']': vk = 0xDD; break; // VK_OEM_6
+                case '}': vk = 0xDD; shift = true; break;
+                case '\\': vk = 0xDC; break; // VK_OEM_5
+                case '|': vk = 0xDC; shift = true; break;
+                case ';': vk = 0xBA; break; // VK_OEM_1
+                case ':': vk = 0xBA; shift = true; break;
+                case '\'':
+                case '’':
+                case '‘':
+                    vk = 0xDE; break; // VK_OEM_7
+                case '"':
+                case '“':
+                case '”':
+                    vk = 0xDE; shift = true; break;
+                case ',': vk = 0xBC; break; // VK_OEM_COMMA
+                case '<': vk = 0xBC; shift = true; break;
+                case '.': vk = 0xBE; break; // VK_OEM_PERIOD
+                case '>': vk = 0xBE; shift = true; break;
+                case '/': vk = 0xBF; break; // VK_OEM_2
+                case '?': vk = 0xBF; shift = true; break;
+                case '`': vk = 0xC0; break; // VK_OEM_3
+                case '~': vk = 0xC0; shift = true; break;
+            }
+        } else if (effectiveLayout.equals("tr_TR")) {
             switch (unicodeChar) {
                 // Turkish Letters
                 case 'ş': vk = 0xBA; break; // VK_OEM_1
@@ -81,8 +124,6 @@ public class HostKeyboardLayoutTranslator {
                     vk = 0xC0; shift = true; break; // VK_OEM_3 shifted -> 'é' on TR-Q
                 case '!':
                     vk = 0x31; shift = true; break; // Shift + 1
-                case '^':
-                    vk = 0x33; shift = true; break; // Shift + 3
                 case '+':
                     vk = 0x34; shift = true; break; // Shift + 4 -> '+' on TR-Q
                 case '%':
@@ -110,8 +151,10 @@ public class HostKeyboardLayoutTranslator {
                 case '<': vk = 0xE2; break; // VK_OEM_102
                 case '>': vk = 0xE2; shift = true; break;
 
-                // AltGr symbols on TR-Q: send directly as UTF-8 Unicode so they don't trigger
-                // Turkish letters ('ğ', 'ü', ',', ';', '"') via US physical keycodes
+                // AltGr symbols and dead keys ('^' is a dead key on Shift+3 in TR-Q):
+                // send directly as UTF-8 Unicode so they never trigger dead-key composition
+                // or Turkish letters via US physical keycodes.
+                case '^':
                 case '@':
                 case '#':
                 case '$':

@@ -503,10 +503,11 @@ public class NvConnection {
         }
     }
 
-    public void sendKeyboardInput(final short keyMap, final byte keyDirection, final byte modifier, final byte flags) {
+    public int sendKeyboardInput(final short keyMap, final byte keyDirection, final byte modifier, final byte flags) {
         if (!isMonkey) {
-            MoonBridge.sendKeyboardInput(keyMap, keyDirection, modifier, flags);
+            return MoonBridge.sendKeyboardInput(keyMap, keyDirection, modifier, flags);
         }
+        return 0;
     }
     
     public void sendMouseScroll(final byte scrollClicks) {
@@ -585,10 +586,11 @@ public class NvConnection {
         MoonBridge.sendControllerBatteryEvent(controllerNumber, batteryState, batteryPercentage);
     }
 
-    public void sendUtf8Text(final String text) {
+    public int sendUtf8Text(final String text) {
         if (!isMonkey) {
-            MoonBridge.sendUtf8Text(text);
+            return MoonBridge.sendUtf8Text(text);
         }
+        return 0;
     }
 
     public static String findExternalAddressForMdns(String stunHostname, int stunPort) {

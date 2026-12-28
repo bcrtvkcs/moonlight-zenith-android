@@ -46,15 +46,16 @@
 
 ### 🔊 Flexible Audio Output
 - Independently toggle **This device (Client)** and **PC (Host)** audio to route sound to **Client only**, **Host only**, **Both simultaneously**, or **None (Muted)**—without claiming system audio focus when Client audio is off.
+- Switch **Client audio** instantaneously mid-stream with zero interruption via the in-stream quick menu, or switch **Host audio** with an automatic ~1-second fast `/resume` without closing the running app.
 
 ### 🎮 In-Stream Quick Menu, Rotation & Touch
-- **28-Action Floating Menu (Attect)**: One-tap access to `ESC`, `WIN`, `Alt+F4`, Task Manager, Copy/Cut/Paste, Virtual Desktops, Nvidia Overlay, On-Screen Gamepad toggle, Touch/TouchPad switching, and keyboard toggle.
+- **Floating Quick Menu (Attect)**: One-tap access to `ESC`, `WIN`, `Alt+F4`, Task Manager, Copy/Cut/Paste, Show Desktop, Task View, Nvidia Overlay, On-Screen Gamepad toggle, Touch/TouchPad switching, and keyboard toggle—plus live, persisted in-stream controls for **Audio Output**, **Smart Keyboard**, **Remote Mouse Mode**, and **Host Keyboard Layout**.
 - **Sensor-Driven Landscape Rotation**: Automatically flips between normal and reverse landscape while streaming, even when system auto-rotate is disabled.
 - **Touch & On-Screen Controls**: High-precision TouchPad cursor tracking, configurable long-press right-click (`300ms`–`1000ms`), dedicated `L3`/`R3` buttons, and live mid-stream gamepad hotplugging.
 
 ### ⌨️ Multi-Language & Smart Keyboard
-- **Host PC Keyboard Layouts**: **Auto**, **Turkish**, **German**, **French**, **Spanish**, and **Italian**—with accurate regional letters, quotes, punctuation, and AltGr symbols without triggering unintended Windows `Alt` shortcuts.
-- **Smart Keyboard Mode**: Opt-in support for Gboard glide typing, suggestions, autocorrect, and spacebar cursor swiping while keeping low-latency raw key events as the default for gaming.
+- **Host PC Keyboard Layouts**: **Auto**, **English (US QWERTY)**, **Turkish**, **German**, **French**, **Spanish**, and **Italian**—with accurate regional letters, quotes, punctuation, dead-key-safe UTF-8 handling, and AltGr symbols without triggering unintended Windows `Alt` shortcuts.
+- **Smart Keyboard Mode & Universal Shortcuts**: Incremental `O(change)` shadow buffer supporting **100,000+ characters** with Binder-safe IPC windowing, paced FIFO host packet dispatch (zero dropped packets or stuck modifiers on large pastes), full emoji/4-byte UTF-8 support, and full `Ctrl`/`Alt`/`Shift`/`Win` shortcut compatibility across Gboard, NextBoard, Unexpected Keyboard, Hacker's Keyboard, and other IMEs.
 
 ### 🌍 29 Languages
 - Localized across **29 languages** including English, Turkish, German, French, Spanish, Italian, Chinese, Japanese, Korean, Russian, Ukrainian, Polish, Portuguese, Dutch, and more.

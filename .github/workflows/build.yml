@@ -88,6 +88,9 @@ jobs:
             echo "KEYSTORE_BASE64 not configured; debug builds will use Android default debug keystore."
           fi
 
+      - name: Run JVM unit tests
+        run: ./gradlew :app:testNonRootDebugUnitTest --no-daemon --stacktrace
+
       - name: Build APKs
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}

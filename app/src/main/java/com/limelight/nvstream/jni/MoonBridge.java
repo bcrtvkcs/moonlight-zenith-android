@@ -467,13 +467,22 @@ public class MoonBridge {
 
     public static native int sendControllerBatteryEvent(byte controllerNumber, byte batteryState, byte batteryPercentage);
 
-    public static native void sendKeyboardInput(short keyMap, byte keyDirection, byte modifier, byte flags);
+    public static final int LI_ERR_QUEUE_FULL = 2;
+
+    public static native int sendKeyboardInput(short keyMap, byte keyDirection, byte modifier, byte flags);
 
     public static native void sendMouseHighResScroll(short scrollAmount);
 
     public static native void sendMouseHighResHScroll(short scrollAmount);
 
-    public static native void sendUtf8Text(String text);
+    public static int sendUtf8Text(String text) {
+        if (text == null || text.isEmpty()) {
+            return 0;
+        }
+        return sendUtf8TextBytes(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    public static native int sendUtf8TextBytes(byte[] utf8Bytes);
 
     public static native String getStageName(int stage);
 

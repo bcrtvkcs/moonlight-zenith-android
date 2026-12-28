@@ -376,4 +376,6 @@ dependencies {
     implementation(project(":library-attect"))
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+
+    testImplementation 'junit:junit:4.13.2'
 }

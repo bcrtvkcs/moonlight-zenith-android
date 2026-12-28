@@ -101,9 +101,9 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendControllerBatteryEvent(JNIEnv *en
     return LiSendControllerBatteryEvent(controllerNumber, batteryState, batteryPercentage);
 }
 
-JNIEXPORT void JNICALL
+JNIEXPORT jint JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_sendKeyboardInput(JNIEnv *env, jclass clazz, jshort keyCode, jbyte keyAction, jbyte modifiers, jbyte flags) {
-    LiSendKeyboardEvent2(keyCode, keyAction, modifiers, flags);
+    return LiSendKeyboardEvent2(keyCode, keyAction, modifiers, flags);
 }
 
 JNIEXPORT void JNICALL
@@ -116,11 +116,22 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendMouseHighResHScroll(JNIEnv *env, 
     LiSendHighResHScrollEvent(scrollAmount);
 }
 
-JNIEXPORT void JNICALL
-Java_com_limelight_nvstream_jni_MoonBridge_sendUtf8Text(JNIEnv *env, jclass clazz, jstring text) {
-    const char* utf8Text = (*env)->GetStringUTFChars(env, text, NULL);
-    LiSendUtf8TextEvent(utf8Text, strlen(utf8Text));
-    (*env)->ReleaseStringUTFChars(env, text, utf8Text);
+JNIEXPORT jint JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_sendUtf8TextBytes(JNIEnv *env, jclass clazz, jbyteArray utf8Bytes) {
+    if (utf8Bytes == NULL) {
+        return 0;
+    }
+    jsize length = (*env)->GetArrayLength(env, utf8Bytes);
+    if (length <= 0) {
+        return 0;
+    }
+    jbyte* bytes = (*env)->GetByteArrayElements(env, utf8Bytes, NULL);
+    if (bytes == NULL) {
+        return -1;
+    }
+    int err = LiSendUtf8TextEvent((const char*) bytes, (unsigned int) length);
+    (*env)->ReleaseByteArrayElements(env, utf8Bytes, bytes, JNI_ABORT);
+    return err;
 }
 
 JNIEXPORT void JNICALL

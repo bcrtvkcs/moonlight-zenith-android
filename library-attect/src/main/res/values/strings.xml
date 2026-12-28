@@ -17,10 +17,10 @@
     <string name="virtual_key_select_all">Select All</string>
     <string name="virtual_key_desktop">Show Desktop</string>
     <string name="virtual_key_task_view">Task View</string>
-    <string name="virtual_key_new_desktop">New Desktop</string>
-    <string name="virtual_key_delete_desktop">Delete Desktop</string>
-    <string name="virtual_key_left_desktop">Left Desktop</string>
-    <string name="virtual_key_right_desktop">Right Desktop</string>
+    <string name="quick_audio_output">Audio Output</string>
+    <string name="quick_smart_keyboard">Smart Keyboard</string>
+    <string name="quick_remote_mouse">Remote Mouse</string>
+    <string name="quick_keyboard_layout">Keyboard Layout</string>
     <string name="virtual_mouse_middle_key">Middle Mouse</string>
     <string name="virtual_key_nvidia_overflow">Nvidia Menu</string>
     <string name="virtual_key_nvidia_screenshot">Screenshot</string>

@@ -22,20 +22,28 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +61,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.limelight.R
 import com.limelight.ui.background.UiBackgroundManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,8 +87,15 @@ private enum class AttectChipTone {
     NVIDIA
 }
 
+private enum class AttectGlassSubPicker {
+    NONE,
+    AUDIO_OUTPUT,
+    KEYBOARD_LAYOUT
+}
+
 private data class AttectGlassButtonSpec(
     @StringRes val labelRes: Int,
+    val labelOverride: String? = null,
     val actionId: Int,
     val longPressActionId: Int? = null,
     val weight: Float = 1f,
@@ -93,7 +110,8 @@ private data class AttectGlassButtonSpec(
  *   completely dismissed when closed.
  * - Non-focusable (`FLAG_NOT_FOCUSABLE`) so Game never loses pointer capture or immersive bars.
  * - Keeps the live game stream behind the menu completely sharp (no fullscreen blur-behind or dim).
- * - All 28 shortcut buttons and the outer panel render with real AGSL Liquid Glass (`drawBackdrop`).
+ * - Includes inline Liquid Glass pickers for Audio Output and Host Keyboard Layout so they can
+ *   be changed live mid-stream without leaving the glass overlay.
  */
 class AttectGlassMenuHost private constructor(
     private val activity: GameAttectActivity
@@ -101,6 +119,13 @@ class AttectGlassMenuHost private constructor(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeDialog: ComponentDialog? = null
     private var visibleFlow: MutableStateFlow<Boolean>? = null
+    private val quickStateFlow = MutableStateFlow(activity.quickSettingsState)
+
+    init {
+        activity.onQuickSettingsStateChanged = { state ->
+            quickStateFlow.value = state
+        }
+    }
 
     private fun handleToggle(show: Boolean): Boolean {
         if (show) {
@@ -114,6 +139,7 @@ class AttectGlassMenuHost private constructor(
     private fun showMenu() {
         if (activity.isFinishing || activity.isDestroyed) return
         UiBackgroundManager.refreshFromPreferences(activity)
+        quickStateFlow.value = activity.quickSettingsState
         dismissImmediate()
 
         val stateVisible = MutableStateFlow(true)
@@ -134,9 +160,18 @@ class AttectGlassMenuHost private constructor(
                 setContent {
                     AttectGlassMenuScreen(
                         visibleFlow = stateVisible,
+                        quickStateFlow = quickStateFlow,
                         onAction = { actionId ->
                             dismissMenu(notifyActivity = true)
                             activity.performAttectAction(actionId)
+                        },
+                        onAudioOutputApplied = { clientEnabled, hostEnabled ->
+                            dismissMenu(notifyActivity = true)
+                            activity.onAudioOutputApplied?.invoke(clientEnabled, hostEnabled)
+                        },
+                        onKeyboardLayoutSelected = { layoutValue ->
+                            dismissMenu(notifyActivity = true)
+                            activity.onKeyboardLayoutSelected?.invoke(layoutValue)
                         },
                         onDismiss = {
                             dismissMenu(notifyActivity = true)
@@ -228,12 +263,17 @@ class AttectGlassMenuHost private constructor(
 @Composable
 private fun AttectGlassMenuScreen(
     visibleFlow: StateFlow<Boolean>,
+    quickStateFlow: StateFlow<GameAttectActivity.QuickSettingsState>,
     onAction: (Int) -> Unit,
+    onAudioOutputApplied: (clientEnabled: Boolean, hostEnabled: Boolean) -> Unit,
+    onKeyboardLayoutSelected: (layoutValue: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val bgState by UiBackgroundManager.state.collectAsState()
     val visible by visibleFlow.collectAsState()
+    val quickState by quickStateFlow.collectAsState()
     var entered by remember { mutableStateOf(false) }
+    var subPicker by remember { mutableStateOf(AttectGlassSubPicker.NONE) }
 
     LaunchedEffect(Unit) {
         delay(16)
@@ -242,46 +282,81 @@ private fun AttectGlassMenuScreen(
 
     val row1 = remember {
         listOf(
-            AttectGlassButtonSpec(AttectR.string.virtual_key_esc, GameAttectActivity.ACTION_ESC, weight = 0.85f, tone = AttectChipTone.PRIMARY),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_win, GameAttectActivity.ACTION_WIN, weight = 0.85f, tone = AttectChipTone.PRIMARY),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_system_menu, GameAttectActivity.ACTION_SYSTEM_MENU, weight = 1.15f),
-            AttectGlassButtonSpec(AttectR.string.virtual_mouse_middle_key, GameAttectActivity.ACTION_MIDDLE_MOUSE, weight = 1.0f),
-            AttectGlassButtonSpec(AttectR.string.on_screen_game_pad, GameAttectActivity.ACTION_ONSCREEN_GAMEPAD, weight = 1.45f, tone = AttectChipTone.PRIMARY),
-            AttectGlassButtonSpec(AttectR.string.input_touchscreen_mode, GameAttectActivity.ACTION_TOUCHSCREEN_MODE, weight = 1.45f, tone = AttectChipTone.PRIMARY),
-            AttectGlassButtonSpec(AttectR.string.input_touchpad_mode, GameAttectActivity.ACTION_TOUCHPAD_MODE, weight = 1.45f, tone = AttectChipTone.PRIMARY),
-            AttectGlassButtonSpec(AttectR.string.toggle_soft_keyboard, GameAttectActivity.ACTION_TOGGLE_KEYBOARD, weight = 1.45f, tone = AttectChipTone.PRIMARY)
+            AttectGlassButtonSpec(AttectR.string.virtual_key_esc, actionId = GameAttectActivity.ACTION_ESC, weight = 0.85f, tone = AttectChipTone.PRIMARY),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_win, actionId = GameAttectActivity.ACTION_WIN, weight = 0.85f, tone = AttectChipTone.PRIMARY),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_system_menu, actionId = GameAttectActivity.ACTION_SYSTEM_MENU, weight = 1.15f),
+            AttectGlassButtonSpec(AttectR.string.virtual_mouse_middle_key, actionId = GameAttectActivity.ACTION_MIDDLE_MOUSE, weight = 1.0f),
+            AttectGlassButtonSpec(AttectR.string.on_screen_game_pad, actionId = GameAttectActivity.ACTION_ONSCREEN_GAMEPAD, weight = 1.45f, tone = AttectChipTone.PRIMARY),
+            AttectGlassButtonSpec(AttectR.string.input_touchscreen_mode, actionId = GameAttectActivity.ACTION_TOUCHSCREEN_MODE, weight = 1.45f, tone = AttectChipTone.PRIMARY),
+            AttectGlassButtonSpec(AttectR.string.input_touchpad_mode, actionId = GameAttectActivity.ACTION_TOUCHPAD_MODE, weight = 1.45f, tone = AttectChipTone.PRIMARY),
+            AttectGlassButtonSpec(AttectR.string.toggle_soft_keyboard, actionId = GameAttectActivity.ACTION_TOGGLE_KEYBOARD, weight = 1.45f, tone = AttectChipTone.PRIMARY)
         )
     }
     val row2 = remember {
         listOf(
-            AttectGlassButtonSpec(AttectR.string.virtual_key_exit_program, GameAttectActivity.ACTION_EXIT_PROGRAM, tone = AttectChipTone.DESTRUCTIVE),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_screenshot, GameAttectActivity.ACTION_SCREENSHOT, longPressActionId = GameAttectActivity.ACTION_SCREENSHOT_WIN),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_taskmgr, GameAttectActivity.ACTION_TASK_MANAGER),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_explorer, GameAttectActivity.ACTION_EXPLORER),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_copy, GameAttectActivity.ACTION_COPY),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_cut, GameAttectActivity.ACTION_CUT),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_paste, GameAttectActivity.ACTION_PASTE),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_select_all, GameAttectActivity.ACTION_SELECT_ALL)
+            AttectGlassButtonSpec(AttectR.string.virtual_key_exit_program, actionId = GameAttectActivity.ACTION_EXIT_PROGRAM, tone = AttectChipTone.DESTRUCTIVE),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_screenshot, actionId = GameAttectActivity.ACTION_SCREENSHOT, longPressActionId = GameAttectActivity.ACTION_SCREENSHOT_WIN),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_taskmgr, actionId = GameAttectActivity.ACTION_TASK_MANAGER),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_explorer, actionId = GameAttectActivity.ACTION_EXPLORER),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_copy, actionId = GameAttectActivity.ACTION_COPY),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_cut, actionId = GameAttectActivity.ACTION_CUT),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_paste, actionId = GameAttectActivity.ACTION_PASTE),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_select_all, actionId = GameAttectActivity.ACTION_SELECT_ALL)
         )
     }
-    val row3 = remember {
+
+    val audioLabelBase = stringResource(id = AttectR.string.quick_audio_output)
+    val layoutLabelBase = stringResource(id = AttectR.string.quick_keyboard_layout)
+    val row3 = remember(quickState, audioLabelBase, layoutLabelBase) {
+        val audioLabel = if (quickState.audioOutputShortLabel.isNotEmpty()) {
+            "$audioLabelBase: ${quickState.audioOutputShortLabel}"
+        } else {
+            audioLabelBase
+        }
+        val layoutLabel = if (quickState.keyboardLayoutShortLabel.isNotEmpty()) {
+            "$layoutLabelBase: ${quickState.keyboardLayoutShortLabel}"
+        } else {
+            layoutLabelBase
+        }
         listOf(
-            AttectGlassButtonSpec(AttectR.string.virtual_key_desktop, GameAttectActivity.ACTION_SHOW_DESKTOP),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_task_view, GameAttectActivity.ACTION_TASK_VIEW),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_new_desktop, GameAttectActivity.ACTION_NEW_DESKTOP),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_delete_desktop, GameAttectActivity.ACTION_DELETE_DESKTOP),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_left_desktop, GameAttectActivity.ACTION_LEFT_DESKTOP),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_right_desktop, GameAttectActivity.ACTION_RIGHT_DESKTOP)
+            AttectGlassButtonSpec(AttectR.string.virtual_key_desktop, actionId = GameAttectActivity.ACTION_SHOW_DESKTOP, weight = 1.0f),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_task_view, actionId = GameAttectActivity.ACTION_TASK_VIEW, weight = 1.0f),
+            AttectGlassButtonSpec(
+                labelRes = AttectR.string.quick_audio_output,
+                labelOverride = audioLabel,
+                actionId = GameAttectActivity.ACTION_AUDIO_OUTPUT,
+                weight = 1.25f,
+                tone = AttectChipTone.PRIMARY
+            ),
+            AttectGlassButtonSpec(
+                labelRes = AttectR.string.quick_smart_keyboard,
+                actionId = GameAttectActivity.ACTION_TOGGLE_SMART_KEYBOARD,
+                weight = 1.2f,
+                tone = if (quickState.smartKeyboardEnabled) AttectChipTone.PRIMARY else AttectChipTone.STANDARD
+            ),
+            AttectGlassButtonSpec(
+                labelRes = AttectR.string.quick_remote_mouse,
+                actionId = GameAttectActivity.ACTION_TOGGLE_REMOTE_MOUSE,
+                weight = 1.2f,
+                tone = if (quickState.remoteDesktopMouseEnabled) AttectChipTone.PRIMARY else AttectChipTone.STANDARD
+            ),
+            AttectGlassButtonSpec(
+                labelRes = AttectR.string.quick_keyboard_layout,
+                labelOverride = layoutLabel,
+                actionId = GameAttectActivity.ACTION_KEYBOARD_LAYOUT,
+                weight = 1.25f,
+                tone = AttectChipTone.PRIMARY
+            )
         )
     }
     val row4 = remember {
         listOf(
-            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_overflow, GameAttectActivity.ACTION_NVIDIA_OVERFLOW, tone = AttectChipTone.NVIDIA),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_screenshot, GameAttectActivity.ACTION_NVIDIA_SCREENSHOT),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_photo_mode, GameAttectActivity.ACTION_NVIDIA_PHOTO_MODE),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_game_filter, GameAttectActivity.ACTION_NVIDIA_GAME_FILTER),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_instantly_relay, GameAttectActivity.ACTION_NVIDIA_INSTANT_REPLAY),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_record, GameAttectActivity.ACTION_NVIDIA_RECORD)
+            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_overflow, actionId = GameAttectActivity.ACTION_NVIDIA_OVERFLOW, tone = AttectChipTone.NVIDIA),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_screenshot, actionId = GameAttectActivity.ACTION_NVIDIA_SCREENSHOT),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_photo_mode, actionId = GameAttectActivity.ACTION_NVIDIA_PHOTO_MODE),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_game_filter, actionId = GameAttectActivity.ACTION_NVIDIA_GAME_FILTER),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_instantly_relay, actionId = GameAttectActivity.ACTION_NVIDIA_INSTANT_REPLAY),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_record, actionId = GameAttectActivity.ACTION_NVIDIA_RECORD)
         )
     }
 
@@ -290,13 +365,19 @@ private fun AttectGlassMenuScreen(
         val panelBackdrop = rememberLayerBackdrop()
 
         Box(
-            contentAlignment = Alignment.TopCenter,
+            contentAlignment = if (subPicker == AttectGlassSubPicker.NONE) Alignment.TopCenter else Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss
+                    onClick = {
+                        if (subPicker != AttectGlassSubPicker.NONE) {
+                            subPicker = AttectGlassSubPicker.NONE
+                        } else {
+                            onDismiss()
+                        }
+                    }
                 )
         ) {
             AnimatedVisibility(
@@ -314,10 +395,10 @@ private fun AttectGlassMenuScreen(
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                         .fillMaxWidth()
-                        .widthIn(max = 980.dp)
+                        .widthIn(max = if (subPicker == AttectGlassSubPicker.NONE) 980.dp else 440.dp)
                 ) {
                     // Contained strictly inside the Attect panel bounds so the live game stream
-                    // outside remains 100% clear/unblurred while the panel & all 28 buttons refract glass.
+                    // outside remains 100% clear/unblurred while the panel & buttons refract glass.
                     Canvas(
                         modifier = Modifier
                             .matchParentSize()
@@ -326,7 +407,7 @@ private fun AttectGlassMenuScreen(
                     ) {
                         val w = size.width
                         val h = size.height
-                        drawRect(colorScheme.surface.copy(alpha = 0.42f))
+                        drawRect(colorScheme.surface.copy(alpha = 0.48f))
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(colorScheme.primary.copy(alpha = 0.34f), Color.Transparent),
@@ -378,17 +459,243 @@ private fun AttectGlassMenuScreen(
                                 indication = null,
                                 onClick = {}
                             )
-                            .padding(12.dp)
+                            .padding(if (subPicker == AttectGlassSubPicker.NONE) 12.dp else 18.dp)
                     ) {
-                        AttectGlassRow(row1, panelBackdrop, onAction)
-                        AttectGlassRow(row2, panelBackdrop, onAction)
-                        AttectGlassRow(row3, panelBackdrop, onAction)
-                        AttectGlassRow(row4, panelBackdrop, onAction)
+                        when (subPicker) {
+                            AttectGlassSubPicker.NONE -> {
+                                val handleButtonAction: (Int) -> Unit = { actionId ->
+                                    when (actionId) {
+                                        GameAttectActivity.ACTION_AUDIO_OUTPUT ->
+                                            subPicker = AttectGlassSubPicker.AUDIO_OUTPUT
+                                        GameAttectActivity.ACTION_KEYBOARD_LAYOUT ->
+                                            subPicker = AttectGlassSubPicker.KEYBOARD_LAYOUT
+                                        else -> onAction(actionId)
+                                    }
+                                }
+                                AttectGlassRow(row1, panelBackdrop, handleButtonAction)
+                                AttectGlassRow(row2, panelBackdrop, handleButtonAction)
+                                AttectGlassRow(row3, panelBackdrop, handleButtonAction)
+                                AttectGlassRow(row4, panelBackdrop, handleButtonAction)
+                            }
+                            AttectGlassSubPicker.AUDIO_OUTPUT -> {
+                                AttectGlassAudioPicker(
+                                    initialClient = quickState.clientAudioEnabled,
+                                    initialHost = quickState.hostAudioEnabled,
+                                    backdrop = panelBackdrop,
+                                    onCancel = { subPicker = AttectGlassSubPicker.NONE },
+                                    onConfirm = onAudioOutputApplied
+                                )
+                            }
+                            AttectGlassSubPicker.KEYBOARD_LAYOUT -> {
+                                AttectGlassKeyboardLayoutPicker(
+                                    selectedValue = quickState.keyboardLayoutValue,
+                                    backdrop = panelBackdrop,
+                                    onCancel = { subPicker = AttectGlassSubPicker.NONE },
+                                    onSelect = onKeyboardLayoutSelected
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun AttectGlassAudioPicker(
+    initialClient: Boolean,
+    initialHost: Boolean,
+    backdrop: Backdrop,
+    onCancel: () -> Unit,
+    onConfirm: (clientEnabled: Boolean, hostEnabled: Boolean) -> Unit
+) {
+    var clientChecked by remember(initialClient) { mutableStateOf(initialClient) }
+    var hostChecked by remember(initialHost) { mutableStateOf(initialHost) }
+
+    Text(
+        text = stringResource(R.string.title_audio_output),
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.onSurface
+    )
+    Text(
+        text = stringResource(R.string.summary_audio_output),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
+
+    val options = listOf(
+        Triple(stringResource(R.string.audio_output_client), clientChecked) { clientChecked = !clientChecked },
+        Triple(stringResource(R.string.audio_output_host), hostChecked) { hostChecked = !hostChecked }
+    )
+    options.forEach { (label, checked, onToggle) ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f)
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    else Color.White.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(16.dp)
+                )
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(
+                        if (checked) MaterialTheme.colorScheme.primary
+                        else Color.Transparent
+                    )
+                    .border(
+                        width = 1.5.dp,
+                        color = if (checked) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        shape = RoundedCornerShape(6.dp)
+                    )
+            ) {
+                if (checked) {
+                    Text(
+                        text = "✓",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        GlassActionButton(
+            text = stringResource(android.R.string.cancel),
+            onClick = onCancel,
+            backdrop = backdrop,
+            nestedInGlass = true,
+            modifier = Modifier.weight(1f)
+        )
+        GlassActionButton(
+            text = stringResource(android.R.string.ok),
+            onClick = { onConfirm(clientChecked, hostChecked) },
+            primary = true,
+            backdrop = backdrop,
+            nestedInGlass = true,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun AttectGlassKeyboardLayoutPicker(
+    selectedValue: String,
+    backdrop: Backdrop,
+    onCancel: () -> Unit,
+    onSelect: (layoutValue: String) -> Unit
+) {
+    val context = LocalContext.current
+    val names = remember(context) { context.resources.getStringArray(R.array.host_keyboard_layout_names) }
+    val values = remember(context) { context.resources.getStringArray(R.array.host_keyboard_layout_values) }
+
+    Text(
+        text = stringResource(R.string.title_list_host_keyboard_layout),
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.onSurface
+    )
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+    ) {
+        values.forEachIndexed { index, value ->
+            val name = names.getOrNull(index) ?: value
+            val selected = value == selectedValue
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        else Color.White.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .clickable { onSelect(value) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .border(
+                            width = 1.5.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            shape = CircleShape
+                        )
+                ) {
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(4.dp))
+
+    GlassActionButton(
+        text = stringResource(android.R.string.cancel),
+        onClick = onCancel,
+        backdrop = backdrop,
+        nestedInGlass = true,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -452,7 +759,7 @@ private fun AttectGlassRow(
                     .padding(horizontal = 6.dp)
             ) {
                 Text(
-                    text = stringResource(id = spec.labelRes),
+                    text = spec.labelOverride ?: stringResource(id = spec.labelRes),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontSize = 11.sp,
                         fontWeight = if (spec.tone != AttectChipTone.STANDARD) FontWeight.Bold else FontWeight.Medium
