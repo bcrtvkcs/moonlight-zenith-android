@@ -4,6 +4,27 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.2.0-zenith] - 2026-12-28
+
+### 🔄 Upstream Synchronization (`moonlight-android` up to `ac389578`)
+Merged all 38 upstream commits from [moonlight-stream/moonlight-android](https://github.com/moonlight-stream/moonlight-android) (`c726843c`, up to `ac389578`) while preserving all Zenith features:
+- **Stable Server Identities & TLS/Certificate Security:**
+  - Migrated to new stable cryptographic server identities (`serverId`), supporting CA-trusted HTTPS hosts (`isCaTrustedIdentity()`), SPKI matching with automatic cached certificate updates on rotation, case-insensitive DB lookups, HTTP/HTTPS `uniqueid` & `HttpsPort` consistency validation, and a shared `LimelightCryptoProvider`.
+  - Excluded client identity files from Android Auto Backup (`backup_rules.xml`, `backup_rules_s.xml`) so identities are not synced across devices.
+  - Fixed computer entry update, migration, and PC deletion concurrency races in `ComputerManagerService` and `PcView`, and removed obsolete legacy database migration readers.
+  - Preserved Zenith's single active pairing guard, PIN dialog restoration, active `/pair` cancellation (`NvHTTP.cancelActivePairing()`), and one-shot `/unpair` + retry recovery for stale Sunshine/Apollo pairing sessions.
+- **Security, JNI, XML & Network Hardening:**
+  - Fixed a path traversal vulnerability in `PosterContentProvider`.
+  - Hardened JNI code (`callbacks.c`, `simplejni.c`) against post-detach `JNIEnv` reuse, uncaught JNI exceptions, local reference leaks, missing null checks, and CheckJNI warnings.
+  - Hardened XML/HTTP/mDNS parsing: rejected malformed XML/applist/serverinfo fields, capped `serverinfo` responses to 256 KB, ignored `PairState` over plain HTTP, disabled HTTP redirects, added OkHttp call timeouts, validated `LocalIP`/`ExternalIP` as IP literals, disallowed all-whitespace hostnames, and constructed query parameters via `HttpUrl.Builder`.
+- **Native H.264 SPS Patcher & Verified Native Dependencies:**
+  - Replaced Java `org.jcodec:jcodec` with the new native C submodule **`mini-sps-patcher`** (`cgutman/mini-sps-patcher`) for H.264 SPS patching, further reducing APK size.
+  - Updated `moonlight-common-c` (`97dd7dd` → `b926036`, including `nanors` `5c1685d`) and bumped `moonlight-mobile-deps` to **`v4`** (adding `libssl`) with SHA-256 integrity verification in Gradle `setupDeps`.
+- **Bug Fixes:**
+  - Fixed STUN external address lookup when not using a VPN, inverted bit order in IPv4 subnet matching (`AddComputerManually`), unsigned clamping of controller motion report rates (`ControllerHandler`), HDR metadata synchronization, and CSD input buffer capacity checks (`MediaCodecDecoderRenderer`).
+
+---
+
 ## [v3.1.4-zenith] - 2026-12-20
 
 ### 🔄 Upstream Synchronization (`moonlight-android` up to `10ce79fc`)
