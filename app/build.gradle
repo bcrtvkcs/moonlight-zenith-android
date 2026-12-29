@@ -191,6 +191,7 @@ def getLatestTag = { ->
         buildConfig = true
         resValues = true
         compose = true
+        prefab = true
     }
 
     def hasReleaseKeystore = false
@@ -373,6 +374,7 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:5.5.1'
     implementation 'org.jmdns:jmdns:3.6.5'
     implementation 'com.github.cgutman:ShieldControllerExtensions:1.0.1'
+    implementation 'com.google.oboe:oboe:1.11.2'
     implementation(project(":library-attect"))
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'

@@ -440,4 +440,9 @@
     <string name="codec_diagnostics_copy">Copy</string>
     <string name="codec_diagnostics_copied">Diagnostics copied to clipboard</string>
     <string name="codec_diagnostics_close">Close</string>
+    <string name="title_audio_backend">Audio engine</string>
+    <string name="summary_audio_backend">Use Google Oboe (AAudio low-latency) for minimal audio delay with automatic AudioTrack fallback</string>
+    <string name="audio_backend_auto">Auto (Oboe Low-Latency)</string>
+    <string name="audio_backend_oboe">Google Oboe (AAudio / OpenSL ES)</string>
+    <string name="audio_backend_audiotrack">Android AudioTrack (Legacy)</string>
 </resources>

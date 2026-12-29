@@ -73,6 +73,13 @@
             android:key="pref_audio_output"
             android:title="@string/title_audio_output"
             android:summary="@string/summary_audio_output" />
+        <com.limelight.preferences.M3ListPreference
+            android:key="list_audio_backend"
+            android:title="@string/title_audio_backend"
+            android:summary="@string/summary_audio_backend"
+            android:entries="@array/audio_backend_names"
+            android:entryValues="@array/audio_backend_values"
+            android:defaultValue="auto" />
         <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_enable_audiofx"
             android:title="@string/title_checkbox_enable_audiofx"

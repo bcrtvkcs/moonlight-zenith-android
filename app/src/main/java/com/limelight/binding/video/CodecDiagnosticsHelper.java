@@ -7,6 +7,7 @@ import android.text.TextUtils;
 import android.util.Range;
 import android.view.Display;
 
+import com.limelight.binding.audio.OboeAudioRenderer;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.utils.UiHelper;
 
@@ -48,6 +49,12 @@ public final class CodecDiagnosticsHelper {
         appendDisplaySummary(sb, context);
         sb.append("ADPF (PerformanceHintManager): ")
                 .append(AdpfHintHelper.isSupported(appContext) ? "Supported" : "Unavailable")
+                .append('\n');
+        boolean oboeReady = OboeAudioRenderer.isNativeAvailable();
+        sb.append("Audio Engine (Oboe): ")
+                .append(oboeReady ? "Available" : "Unavailable")
+                .append(" | AAudio MMAP: ")
+                .append(oboeReady && OboeAudioRenderer.isMMapSupported() ? "Supported" : "Unavailable")
                 .append("\n\n");
 
         appendCodecSection(sb, "H.264 / AVC", "video/avc", MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);

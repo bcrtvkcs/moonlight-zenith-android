@@ -4,6 +4,21 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.7.0-zenith] - 2026-12-29
+
+### 🔊 Phase 3: Native Low-Latency Audio Engine (Google Oboe `1.11.2` + Automatic `AudioTrack` Fallback)
+- **Feat (Native C++ Oboe Engine — `libzenith_audio.so`):**
+  - Integrated **Google Oboe `1.11.2`** (Apache-2.0) via Android Gradle Plugin Prefab (`prefab = true`, `APP_STL := c++_shared`) in an isolated native module (`app/src/main/jni/zenith-audio/`).
+  - Implemented `OboeAudioEngine` with a lock-free SPSC ring buffer for real-time `onAudioReady()` playback, 2-burst low-latency buffer tuning, 40 ms queue ceiling, surround-sound `ChannelMask` mapping (Stereo / Quad / 5.1 / 7.1 on API 32+), progressive `Exclusive` → `Shared` → `Standard` open fallback, and automatic `onErrorAfterClose` recovery when headphones or Bluetooth devices connect/disconnect mid-stream.
+  - Added `OboeAudioRenderer` and generalized `SwitchableAudioRenderer` with automatic fallback to `AndroidAudioRenderer` (`AudioTrack`) if native initialization fails, preserving zero-interruption mid-stream Client audio toggling from the Attect menu and `AudioEffect` session compatibility.
+- **Feat (Audio Engine Preference & Diagnostics):**
+  - Added **Audio engine** (`list_audio_backend`: *Auto (Oboe Low-Latency)*, *Google Oboe*, *Android AudioTrack (Legacy)*) under Audio Settings with full Material 3, Liquid Glass, and EN/TR parity.
+  - Extended **Codec & decoder diagnostics** (`CodecDiagnosticsHelper`) to display Oboe native availability and AAudio MMAP support.
+- **Tests:**
+  - Added `SwitchableAudioRendererTest` JVM unit tests covering backend selection matrix, Oboe primary path, automatic `AudioTrack` fallback on setup failure, and mid-stream client audio toggle lifecycle.
+
+---
+
 ## [v3.6.0-zenith] - 2026-12-29
 
 ### 🧠 Phase 2: ADPF Performance Hints, MediaTek/AV1 Decoder Modernization, Watchdog & Codec Diagnostics

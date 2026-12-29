@@ -411,4 +411,9 @@
     <string name="codec_diagnostics_copy">Kopyala</string>
     <string name="codec_diagnostics_copied">Tanılama raporu panoya kopyalandı</string>
     <string name="codec_diagnostics_close">Kapat</string>
+    <string name="title_audio_backend">Ses motoru</string>
+    <string name="summary_audio_backend">En düşük ses gecikmesi için otomatik AudioTrack yedekli Google Oboe (AAudio) motorunu kullanır</string>
+    <string name="audio_backend_auto">Otomatik (Oboe Düşük Gecikme)</string>
+    <string name="audio_backend_oboe">Google Oboe (AAudio / OpenSL ES)</string>
+    <string name="audio_backend_audiotrack">Android AudioTrack (Klasik)</string>
 </resources>

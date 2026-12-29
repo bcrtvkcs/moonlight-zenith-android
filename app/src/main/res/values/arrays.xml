@@ -47,6 +47,17 @@
         <item>71</item>
     </string-array>
 
+    <string-array name="audio_backend_names">
+        <item>@string/audio_backend_auto</item>
+        <item>@string/audio_backend_oboe</item>
+        <item>@string/audio_backend_audiotrack</item>
+    </string-array>
+    <string-array name="audio_backend_values" translatable="false">
+        <item>auto</item>
+        <item>oboe</item>
+        <item>audiotrack</item>
+    </string-array>
+
     <!-- Don't forget to update locales_config.xml when you modify this! -->
     <string-array name="language_names" translatable="false">
         <item>@string/language_default</item>

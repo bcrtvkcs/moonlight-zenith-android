@@ -3675,7 +3675,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
             decoderRenderer.setRenderTarget(holder);
             audioRenderer = new SwitchableAudioRenderer(
-                    Game.this, prefConfig.enableAudioFx, prefConfig.playClientAudio);
+                    Game.this, prefConfig.enableAudioFx, prefConfig.playClientAudio, prefConfig.audioBackend);
             conn.start(audioRenderer,
                     decoderRenderer, Game.this);
         }

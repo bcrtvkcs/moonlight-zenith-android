@@ -84,6 +84,11 @@ public class PreferenceConfiguration {
     private static final String SMALL_ICONS_PREF_STRING = "checkbox_small_icon_mode";
     private static final String MULTI_CONTROLLER_PREF_STRING = "checkbox_multi_controller";
     static final String AUDIO_CONFIG_PREF_STRING = "list_audio_config";
+    public static final String AUDIO_BACKEND_PREF_STRING = "list_audio_backend";
+    public static final String AUDIO_BACKEND_AUTO = "auto";
+    public static final String AUDIO_BACKEND_OBOE = "oboe";
+    public static final String AUDIO_BACKEND_AUDIOTRACK = "audiotrack";
+    public static final String DEFAULT_AUDIO_BACKEND = AUDIO_BACKEND_AUTO;
     private static final String USB_DRIVER_PREF_SRING = "checkbox_usb_driver";
     private static final String VIDEO_FORMAT_PREF_STRING = "video_format";
     private static final String ONSCREEN_CONTROLLER_PREF_STRING = "checkbox_show_onscreen_controls";
@@ -246,6 +251,7 @@ public class PreferenceConfiguration {
     public int physicalMouseSpeedTenths;
     public int gamepadMouseSpeedTenths;
     public MoonBridge.AudioConfiguration audioConfiguration;
+    public String audioBackend;
     public int framePacing;
     public boolean absoluteMouseMode;
     public boolean enableAudioFx;
@@ -670,6 +676,7 @@ public class PreferenceConfiguration {
             config.audioConfiguration = MoonBridge.AUDIO_CONFIGURATION_STEREO;
         }
 
+        config.audioBackend = prefs.getString(AUDIO_BACKEND_PREF_STRING, DEFAULT_AUDIO_BACKEND);
         config.videoFormat = getVideoFormatValue(context);
         config.framePacing = getFramePacingValue(context);
 
