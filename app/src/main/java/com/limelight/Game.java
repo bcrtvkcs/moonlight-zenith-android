@@ -17,6 +17,7 @@ import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.binding.input.evdev.EvdevListener;
 import com.limelight.binding.input.touch.TouchContext;
 import com.limelight.binding.input.virtual_controller.VirtualController;
+import com.limelight.binding.video.AsyncMediaCodecDecoderRenderer;
 import com.limelight.binding.video.CrashListener;
 import com.limelight.binding.video.MediaCodecDecoderRenderer;
 import com.limelight.binding.video.MediaCodecHelper;
@@ -509,25 +510,43 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             performanceOverlayView.setVisibility(View.VISIBLE);
         }
 
-        decoderRenderer = new MediaCodecDecoderRenderer(
-                this,
-                prefConfig,
-                new CrashListener() {
-                    @Override
-                    public void notifyCrash(Exception e) {
-                        // The MediaCodec instance is going down due to a crash
-                        // let's tell the user something when they open the app again
+        int crashCount = tombstonePrefs.getInt("CrashCount", 0);
+        CrashListener decoderCrashListener = new CrashListener() {
+            @Override
+            public void notifyCrash(Exception e) {
+                // The MediaCodec instance is going down due to a crash
+                // let's tell the user something when they open the app again
 
-                        // We must use commit because the app will crash when we return from this function
-                        tombstonePrefs.edit().putInt("CrashCount", tombstonePrefs.getInt("CrashCount", 0) + 1).commit();
-                        reportedCrash = true;
-                    }
-                },
-                tombstonePrefs.getInt("CrashCount", 0),
-                connMgr.isActiveNetworkMetered(),
-                willStreamHdr,
-                glPrefs.glRenderer,
-                this);
+                // We must use commit because the app will crash when we return from this function
+                tombstonePrefs.edit().putInt("CrashCount", tombstonePrefs.getInt("CrashCount", 0) + 1).commit();
+                reportedCrash = true;
+            }
+        };
+
+        if (prefConfig.enableAsyncVideoDecoder && crashCount == 0) {
+            decoderRenderer = new AsyncMediaCodecDecoderRenderer(
+                    this,
+                    prefConfig,
+                    decoderCrashListener,
+                    crashCount,
+                    connMgr.isActiveNetworkMetered(),
+                    willStreamHdr,
+                    glPrefs.glRenderer,
+                    this);
+        } else {
+            if (prefConfig.enableAsyncVideoDecoder && crashCount > 0) {
+                LimeLog.warning("Falling back to synchronous MediaCodecDecoderRenderer after previous crash (count=" + crashCount + ")");
+            }
+            decoderRenderer = new MediaCodecDecoderRenderer(
+                    this,
+                    prefConfig,
+                    decoderCrashListener,
+                    crashCount,
+                    connMgr.isActiveNetworkMetered(),
+                    willStreamHdr,
+                    glPrefs.glRenderer,
+                    this);
+        }
 
         // Don't stream HDR if the decoder can't support it
         if (willStreamHdr && !decoderRenderer.isHevcMain10Hdr10Supported() && !decoderRenderer.isAv1Main10Supported()) {
@@ -638,7 +657,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             public boolean isReady() {
                 return conn != null && grabbedInput && !reconnectingForHostAudio;
             }
-        });
+        }, prefConfig.snappyInput);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         keyboardTranslator = new KeyboardTranslator();
 
@@ -3244,14 +3263,18 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                         // ACTION_MOVE is special because it always has actionIndex == 0
                         // We'll call the move handlers for all indexes manually
 
-                        // First process the historical events
-                        for (int i = 0; i < event.getHistorySize(); i++) {
-                            for (TouchContext aTouchContextMap : touchContextMap) {
-                                if (aTouchContextMap.getActionIndex() < event.getPointerCount()) {
-                                    aTouchContextMap.touchMoveEvent(
-                                            (int) (event.getHistoricalX(aTouchContextMap.getActionIndex(), i) + xOffset),
-                                            (int) (event.getHistoricalY(aTouchContextMap.getActionIndex(), i) + yOffset),
-                                            event.getHistoricalEventTime(i));
+                        // First process the historical events unless Snappy Input is enabled
+                        // (in Snappy Input mode, skip obsolete sub-frame historical positions so
+                        // we jump straight to the freshest touch coordinate with minimal queue load)
+                        if (!prefConfig.snappyInput) {
+                            for (int i = 0; i < event.getHistorySize(); i++) {
+                                for (TouchContext aTouchContextMap : touchContextMap) {
+                                    if (aTouchContextMap.getActionIndex() < event.getPointerCount()) {
+                                        aTouchContextMap.touchMoveEvent(
+                                                (int) (event.getHistoricalX(aTouchContextMap.getActionIndex(), i) + xOffset),
+                                                (int) (event.getHistoricalY(aTouchContextMap.getActionIndex(), i) + yOffset),
+                                                event.getHistoricalEventTime(i));
+                                    }
                                 }
                             }
                         }
@@ -3344,13 +3367,18 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean onGenericMotion(View view, MotionEvent event) {
+        if (prefConfig.snappyInput && view != null && event.getActionMasked() == MotionEvent.ACTION_HOVER_ENTER) {
+            view.requestUnbufferedDispatch(event);
+        }
         return handleMotionEvent(view, event);
     }
 
     @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouch(View view, MotionEvent event) {
-        if (event.getAction() == MotionEvent.ACTION_DOWN) {
+        int masked = event.getActionMasked();
+        if (masked == MotionEvent.ACTION_DOWN ||
+                (prefConfig.snappyInput && masked == MotionEvent.ACTION_POINTER_DOWN)) {
             // Tell the OS not to buffer input events for us
             //
             // NB: This is still needed even when we call the newer requestUnbufferedDispatch()!

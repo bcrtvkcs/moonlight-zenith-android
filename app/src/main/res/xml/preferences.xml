@@ -240,6 +240,11 @@
             android:title="@string/title_checkbox_smart_keyboard"
             android:summary="@string/summary_checkbox_smart_keyboard"
             android:defaultValue="false" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_snappy_input"
+            android:title="@string/title_checkbox_snappy_input"
+            android:summary="@string/summary_checkbox_snappy_input"
+            android:defaultValue="false" />
     </com.limelight.preferences.M3PreferenceCategory>
 
     <com.limelight.preferences.M3PreferenceCategory
@@ -480,6 +485,11 @@
             android:title="@string/title_enable_adpf"
             android:summary="@string/summary_enable_adpf"
             android:defaultValue="true" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_async_video_decoder"
+            android:title="@string/title_async_video_decoder"
+            android:summary="@string/summary_async_video_decoder"
+            android:defaultValue="false" />
         <com.limelight.preferences.M3ActionPreference
             android:key="pref_codec_diagnostics"
             android:title="@string/title_codec_diagnostics"

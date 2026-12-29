@@ -416,4 +416,10 @@
     <string name="audio_backend_auto">Otomatik (Oboe Düşük Gecikme)</string>
     <string name="audio_backend_oboe">Google Oboe (AAudio / OpenSL ES)</string>
     <string name="audio_backend_audiotrack">Android AudioTrack (Klasik)</string>
+    <string name="pacing_ultra_low_latency">Ultra Düşük Gecikme (EWMA / Warp)</string>
+    <string name="pacing_raw">RAW (Doğrudan Sunum)</string>
+    <string name="title_checkbox_snappy_input">Keskin giriş modu (Snappy Input)</string>
+    <string name="summary_checkbox_snappy_input">Daha hızlı tepki için dokunmatik geçmiş birleştirmesini azaltır, dokunmatik tıklama gecikmesini kısaltır ve giriş önceliğini yükseltir</string>
+    <string name="title_async_video_decoder">Deneysel asenkron video çözücü</string>
+    <string name="summary_async_video_decoder">Sorgulama döngüsü yerine olay tabanlı MediaCodec.Callback kullanır (çökme olursa otomatik senkron moda döner)</string>
 </resources>

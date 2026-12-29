@@ -445,4 +445,10 @@
     <string name="audio_backend_auto">Auto (Oboe Low-Latency)</string>
     <string name="audio_backend_oboe">Google Oboe (AAudio / OpenSL ES)</string>
     <string name="audio_backend_audiotrack">Android AudioTrack (Legacy)</string>
+    <string name="pacing_ultra_low_latency">Ultra Low Latency (EWMA / Warp)</string>
+    <string name="pacing_raw">RAW (Direct Present)</string>
+    <string name="title_checkbox_snappy_input">Snappy input mode</string>
+    <string name="summary_checkbox_snappy_input">Reduce touch batching, tighten trackpad tap response, and boost input dispatch priority for faster responsiveness</string>
+    <string name="title_async_video_decoder">Experimental async video decoder</string>
+    <string name="summary_async_video_decoder">Use event-driven MediaCodec.Callback instead of polling loops (automatically falls back to sync after a crash)</string>
 </resources>

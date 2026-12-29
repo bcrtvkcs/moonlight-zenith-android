@@ -4,6 +4,23 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.8.0-zenith] - 2026-12-29
+
+### ⚡ Phase 4: Aggressive Frame Pacing (EWMA/Warp & RAW), Snappy Input & Experimental Async MediaCodec
+- **Feat (Extended Frame Pacing Modes — `FramePacingController`):**
+  - Preserved all 4 standard Moonlight frame pacing modes (`latency`, `balanced`, `cap-fps`, `smoothness`) unchanged as default.
+  - Added **`Ultra Low Latency (EWMA / Warp)`** (`ultra-low-latency`): tracks decode duration and inter-arrival jitter via an EWMA filter, applying a tight adaptive presentation lead (`<= 2 ms`) on steady streams and warping straight to immediate presentation (`releaseOutputBuffer(index, true)`) whenever backlog frames are drained or decode+jitter approaches 75% of the frame budget.
+  - Added **`RAW (Direct Present)`** (`raw`): drains stale queued frames and presents the newest frame immediately via `releaseOutputBuffer(index, true)` with zero cadence filtering or smoothing.
+- **Feat (Optional `Snappy Input` Mode — `checkbox_snappy_input`):**
+  - Added opt-in **Snappy input mode** under Input Settings (default off): skips obsolete sub-frame historical touch move batches to jump directly to the freshest touch coordinate, requests unbuffered dispatch on `ACTION_POINTER_DOWN` and `ACTION_HOVER_ENTER`, tightens trackpad tap movement/release thresholds (`100 ms → 40 ms`), boosts `HostInputDispatcher` worker thread priority & drain cadence (`6 ms → 2 ms`), and registers the UI input thread with Android 12+ ADPF when ADPF is active.
+- **Feat (Experimental `AsyncMediaCodecDecoderRenderer` — `checkbox_async_video_decoder`):**
+  - Added a standalone event-driven `MediaCodec.Callback` subclass (`AsyncMediaCodecDecoderRenderer.java`) under Advanced Settings (default off), keeping the synchronous `MediaCodecDecoderRenderer` untouched as default.
+  - Uses a dedicated `THREAD_PRIORITY_URGENT_DISPLAY` callback `HandlerThread`, generation-tagged input buffer slots, ADPF + `DecoderWatchdog` + `FramePacingController` integration, async `flush() + start()` contract compliance, and automatic fallback to the synchronous decoder if a previous crash occurred.
+- **Tests:**
+  - Added `FramePacingControllerTest` JVM unit tests covering RAW direct presentation, standard mode preservation, EWMA steady-stream tight lead, and backlog/spike immediate warp decisions.
+
+---
+
 ## [v3.7.0-zenith] - 2026-12-29
 
 ### 🔊 Phase 3: Native Low-Latency Audio Engine (Google Oboe `1.11.2` + Automatic `AudioTrack` Fallback)

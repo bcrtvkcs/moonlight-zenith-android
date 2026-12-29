@@ -91,8 +91,12 @@ public class RelativeTouchContext implements TouchContext {
 
     private static final int TAP_MOVEMENT_THRESHOLD = 20;
     private static final int TAP_DISTANCE_THRESHOLD = 25;
+    private static final int SNAPPY_TAP_MOVEMENT_THRESHOLD = 12;
+    private static final int SNAPPY_TAP_DISTANCE_THRESHOLD = 16;
     private static final int TAP_TIME_THRESHOLD = 250;
     private static final int DRAG_TIME_THRESHOLD = 650;
+    private static final long TAP_RELEASE_HOLD_MS = 100L;
+    private static final long SNAPPY_TAP_RELEASE_HOLD_MS = 40L;
 
     private static final int SCROLL_SPEED_FACTOR = 5;
     private static final int SCROLL_REFERENCE_VERT_RES = 720;
@@ -118,10 +122,11 @@ public class RelativeTouchContext implements TouchContext {
 
     private boolean isWithinTapBounds(int touchX, int touchY)
     {
+        int threshold = prefConfig.snappyInput ? SNAPPY_TAP_MOVEMENT_THRESHOLD : TAP_MOVEMENT_THRESHOLD;
         int xDelta = Math.abs(touchX - originalTouchX);
         int yDelta = Math.abs(touchY - originalTouchY);
-        return xDelta <= TAP_MOVEMENT_THRESHOLD &&
-                yDelta <= TAP_MOVEMENT_THRESHOLD;
+        return xDelta <= threshold &&
+                yDelta <= threshold;
     }
 
     private boolean isTap(long eventTime)
@@ -200,11 +205,12 @@ public class RelativeTouchContext implements TouchContext {
             // Lower the mouse button
             conn.sendMouseButtonDown(buttonIndex);
 
-            // Release the mouse button in 100ms to allow for apps that use polling
+            // Release the mouse button after a short hold to allow for apps that use polling
             // to detect mouse button presses.
             Runnable buttonUpRunnable = buttonUpRunnables[buttonIndex - 1];
             handler.removeCallbacks(buttonUpRunnable);
-            handler.postDelayed(buttonUpRunnable, 100);
+            handler.postDelayed(buttonUpRunnable,
+                    prefConfig.snappyInput ? SNAPPY_TAP_RELEASE_HOLD_MS : TAP_RELEASE_HOLD_MS);
         }
     }
 
@@ -232,7 +238,8 @@ public class RelativeTouchContext implements TouchContext {
 
         // Check if we've exceeded the maximum distance moved
         distanceMoved += Math.sqrt(Math.pow(eventX - lastTouchX, 2) + Math.pow(eventY - lastTouchY, 2));
-        if (distanceMoved >= TAP_DISTANCE_THRESHOLD) {
+        int distThreshold = prefConfig.snappyInput ? SNAPPY_TAP_DISTANCE_THRESHOLD : TAP_DISTANCE_THRESHOLD;
+        if (distanceMoved >= distThreshold) {
             confirmedMove = true;
             cancelDragTimer();
             return;

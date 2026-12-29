@@ -29,6 +29,9 @@ public class HostInputDispatcher {
     static final int DRAIN_BATCH_PACKETS = 40;
     static final long DRAIN_INTERVAL_MS = 6L;
     static final long RETRY_BACKOFF_MS = 12L;
+    static final int SNAPPY_FAST_BURST_PACKETS = 60;
+    static final long SNAPPY_DRAIN_INTERVAL_MS = 2L;
+    static final long SNAPPY_RETRY_BACKOFF_MS = 4L;
     private static final long FAST_WINDOW_MS = 16L;
 
     public interface Transport {
@@ -68,6 +71,9 @@ public class HostInputDispatcher {
     private final Transport transport;
     private final ScheduledExecutorService executor;
     private final boolean ownsExecutor;
+    private final int fastBurstPackets;
+    private final long drainIntervalMs;
+    private final long retryBackoffMs;
 
     private final Object lock = new Object();
     private final ArrayDeque<Op> queue = new ArrayDeque<>();
@@ -79,18 +85,33 @@ public class HostInputDispatcher {
     private int packetsInCurrentWindow = 0;
 
     public HostInputDispatcher(Transport transport) {
+        this(transport, false);
+    }
+
+    public HostInputDispatcher(Transport transport, final boolean snappyInput) {
         this(transport, Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "HostInputDispatcher");
             t.setDaemon(true);
+            if (snappyInput) {
+                t.setPriority(Thread.MAX_PRIORITY);
+            }
             return t;
-        }), true);
+        }), true, snappyInput);
     }
 
     // Visible for unit testing with deterministic schedulers
     public HostInputDispatcher(Transport transport, ScheduledExecutorService executor, boolean ownsExecutor) {
+        this(transport, executor, ownsExecutor, false);
+    }
+
+    public HostInputDispatcher(Transport transport, ScheduledExecutorService executor,
+                               boolean ownsExecutor, boolean snappyInput) {
         this.transport = transport;
         this.executor = executor;
         this.ownsExecutor = ownsExecutor;
+        this.fastBurstPackets = snappyInput ? SNAPPY_FAST_BURST_PACKETS : FAST_BURST_PACKETS;
+        this.drainIntervalMs = snappyInput ? SNAPPY_DRAIN_INTERVAL_MS : DRAIN_INTERVAL_MS;
+        this.retryBackoffMs = snappyInput ? SNAPPY_RETRY_BACKOFF_MS : RETRY_BACKOFF_MS;
     }
 
     public void enqueueKey(short keyCode, byte keyAction, byte modifiers, byte flags) {
@@ -171,7 +192,7 @@ public class HostInputDispatcher {
                 packetsInCurrentWindow = 0;
             }
 
-            if (queue.isEmpty() && packetsInCurrentWindow < FAST_BURST_PACKETS) {
+            if (queue.isEmpty() && packetsInCurrentWindow < fastBurstPackets) {
                 int res = dispatchSingle(op);
                 if (res == RESULT_OK) {
                     packetsInCurrentWindow++;
@@ -184,7 +205,7 @@ public class HostInputDispatcher {
             }
 
             queue.addLast(op);
-            scheduleDrainLocked(DRAIN_INTERVAL_MS);
+            scheduleDrainLocked(drainIntervalMs);
         }
     }
 
@@ -215,7 +236,7 @@ public class HostInputDispatcher {
                     queue.removeFirst();
                     sent++;
                 } else if (res == RESULT_QUEUE_FULL) {
-                    scheduleDrainLocked(RETRY_BACKOFF_MS);
+                    scheduleDrainLocked(retryBackoffMs);
                     return;
                 } else {
                     // Stream terminated or invalid state: stop draining cleanly
@@ -226,7 +247,7 @@ public class HostInputDispatcher {
             }
 
             if (!queue.isEmpty()) {
-                scheduleDrainLocked(DRAIN_INTERVAL_MS);
+                scheduleDrainLocked(drainIntervalMs);
             }
         }
     }

@@ -109,6 +109,8 @@ public class PreferenceConfiguration {
     public static final String DEFAULT_PERF_OVERLAY_STYLE = PERF_OVERLAY_STYLE_DETAILED;
     public static final String ENABLE_ADPF_PREF_STRING = "checkbox_enable_adpf";
     public static final String CODEC_DIAGNOSTICS_PREF_STRING = "pref_codec_diagnostics";
+    public static final String SNAPPY_INPUT_PREF_STRING = "checkbox_snappy_input";
+    public static final String ASYNC_VIDEO_DECODER_PREF_STRING = "checkbox_async_video_decoder";
     private static final String BIND_ALL_USB_STRING = "checkbox_usb_bind_all";
     private static final String MOUSE_EMULATION_STRING = "checkbox_mouse_emulation";
     private static final String ANALOG_SCROLLING_PREF_STRING = "analog_scrolling";
@@ -162,6 +164,8 @@ public class PreferenceConfiguration {
     private static final boolean DEFAULT_ENABLE_PIP = false;
     private static final boolean DEFAULT_ENABLE_PERF_OVERLAY = false;
     private static final boolean DEFAULT_ENABLE_ADPF = true;
+    private static final boolean DEFAULT_SNAPPY_INPUT = false;
+    private static final boolean DEFAULT_ASYNC_VIDEO_DECODER = false;
     private static final boolean DEFAULT_BIND_ALL_USB = false;
     private static final boolean DEFAULT_MOUSE_EMULATION = true;
     private static final String DEFAULT_ANALOG_STICK_FOR_SCROLLING = "right";
@@ -190,6 +194,8 @@ public class PreferenceConfiguration {
     public static final int FRAME_PACING_BALANCED = 1;
     public static final int FRAME_PACING_CAP_FPS = 2;
     public static final int FRAME_PACING_MAX_SMOOTHNESS = 3;
+    public static final int FRAME_PACING_ULTRA_LOW_LATENCY = 4;
+    public static final int FRAME_PACING_RAW = 5;
 
     public static final String RES_360P = "640x360";
     public static final String RES_480P = "854x480";
@@ -233,6 +239,8 @@ public class PreferenceConfiguration {
     public boolean enablePerfOverlay;
     public String perfOverlayStyle;
     public boolean enableAdpf;
+    public boolean snappyInput;
+    public boolean enableAsyncVideoDecoder;
     public boolean enableLatencyToast;
     public boolean bindAllUsb;
     public boolean mouseEmulation;
@@ -510,6 +518,12 @@ public class PreferenceConfiguration {
         else if (str.equals("smoothness")) {
             return FRAME_PACING_MAX_SMOOTHNESS;
         }
+        else if (str.equals("ultra-low-latency")) {
+            return FRAME_PACING_ULTRA_LOW_LATENCY;
+        }
+        else if (str.equals("raw")) {
+            return FRAME_PACING_RAW;
+        }
         else {
             // Should never get here
             return FRAME_PACING_MIN_LATENCY;
@@ -742,6 +756,8 @@ public class PreferenceConfiguration {
         config.enablePerfOverlay = prefs.getBoolean(ENABLE_PERF_OVERLAY_STRING, DEFAULT_ENABLE_PERF_OVERLAY);
         config.perfOverlayStyle = prefs.getString(PERF_OVERLAY_STYLE_PREF_STRING, DEFAULT_PERF_OVERLAY_STYLE);
         config.enableAdpf = prefs.getBoolean(ENABLE_ADPF_PREF_STRING, DEFAULT_ENABLE_ADPF);
+        config.snappyInput = prefs.getBoolean(SNAPPY_INPUT_PREF_STRING, DEFAULT_SNAPPY_INPUT);
+        config.enableAsyncVideoDecoder = prefs.getBoolean(ASYNC_VIDEO_DECODER_PREF_STRING, DEFAULT_ASYNC_VIDEO_DECODER);
         config.bindAllUsb = prefs.getBoolean(BIND_ALL_USB_STRING, DEFAULT_BIND_ALL_USB);
         config.mouseEmulation = prefs.getBoolean(MOUSE_EMULATION_STRING, DEFAULT_MOUSE_EMULATION);
         config.mouseNavButtons = prefs.getBoolean(MOUSE_NAV_BUTTONS_STRING, DEFAULT_MOUSE_NAV_BUTTONS);
