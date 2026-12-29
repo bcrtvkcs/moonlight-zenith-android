@@ -466,7 +466,7 @@
     <string name="summary_video_debanding">Smooth 8-bit video compression gradients in dark skies and shadows via Vulkan post-processing</string>
     <string name="title_video_fake_hdr">SDR dynamic contrast (Fake-HDR)</string>
     <string name="summary_video_fake_hdr">Apply real-time local tone enhancement on SDR streams (automatically bypassed when HDR10 is active)</string>
-    <string name="perf_overlay_vulkan_pipeline">Vulkan: %1$s (%.2f ms)</string>
+    <string name="perf_overlay_vulkan_pipeline">Vulkan: %1$s (%2$.2f ms)</string>
     <string name="vulkan_upscaler_hdr_bypass_toast">HDR10 active: 8-bit Vulkan upscaling/effects bypassed</string>
     <string name="vulkan_upscaler_fallback_toast">Vulkan 1.1 AHB presenter unavailable: using direct video output</string>
     <string name="vulkan_upscaler_next_stream_toast">Vulkan upscaler saved (takes effect on next stream)</string>

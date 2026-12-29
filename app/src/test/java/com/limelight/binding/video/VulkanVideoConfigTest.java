@@ -87,5 +87,8 @@ public class VulkanVideoConfigTest {
         VulkanVideoConfig combined = new VulkanVideoConfig("fsr1", 50, true, true, false, 0.1f, 0f, 1f, 1f);
         assertTrue(combined.isColorGradeActive());
         assertEquals("FSR 1+FakeHDR+Deband+Color", combined.formatActivePipelineBadge());
+        assertEquals("Vulkan: FSR 1+FakeHDR+Deband+Color (1.25 ms)",
+                String.format(java.util.Locale.US, "Vulkan: %1$s (%2$.2f ms)",
+                        combined.formatActivePipelineBadge(), 1.25f));
     }
 }

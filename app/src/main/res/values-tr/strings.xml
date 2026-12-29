@@ -437,7 +437,7 @@
     <string name="summary_video_debanding">Vulkan son işlemesi ile karanlık gökyüzü ve gölgelerdeki 8-bit sıkıştırma bantlanmasını yumuşatır</string>
     <string name="title_video_fake_hdr">SDR dinamik kontrast (Fake-HDR)</string>
     <string name="summary_video_fake_hdr">SDR yayınlarda gerçek zamanlı yerel ton iyileştirmesi uygular (HDR10 etkinken otomatik atlanır)</string>
-    <string name="perf_overlay_vulkan_pipeline">Vulkan: %1$s (%.2f ms)</string>
+    <string name="perf_overlay_vulkan_pipeline">Vulkan: %1$s (%2$.2f ms)</string>
     <string name="vulkan_upscaler_hdr_bypass_toast">HDR10 etkin: 8-bit Vulkan ölçekleme/efektleri otomatik atlandı</string>
     <string name="vulkan_upscaler_fallback_toast">Vulkan 1.1 AHB sunucusu desteklenmiyor: doğrudan video çıkışına dönüldü</string>
     <string name="vulkan_upscaler_next_stream_toast">Vulkan ölçekleyici kaydedildi (sonraki yayında etkinleşir)</string>

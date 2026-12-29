@@ -176,7 +176,6 @@ class AttectGlassMenuHost private constructor(
                             activity.onKeyboardLayoutSelected?.invoke(layoutValue)
                         },
                         onVideoEffectsApplied = { upscaler, sharpness, deband, fakeHdr ->
-                            dismissMenu(notifyActivity = true)
                             activity.onVideoEffectsApplied?.invoke(upscaler, sharpness, deband, fakeHdr)
                         },
                         onDismiss = {
@@ -417,7 +416,13 @@ private fun AttectGlassMenuScreen(
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                         .fillMaxWidth()
-                        .widthIn(max = if (subPicker == AttectGlassSubPicker.NONE) 980.dp else 440.dp)
+                        .widthIn(
+                            max = when (subPicker) {
+                                AttectGlassSubPicker.NONE -> 980.dp
+                                AttectGlassSubPicker.VIDEO_UPSCALER -> 560.dp
+                                else -> 440.dp
+                            }
+                        )
                 ) {
                     // Contained strictly inside the Attect panel bounds so the live game stream
                     // outside remains 100% clear/unblurred while the panel & buttons refract glass.
@@ -525,8 +530,9 @@ private fun AttectGlassMenuScreen(
                                     initialDebanding = quickState.debandingEnabled,
                                     initialFakeHdr = quickState.fakeHdrEnabled,
                                     backdrop = panelBackdrop,
-                                    onCancel = { subPicker = AttectGlassSubPicker.NONE },
-                                    onConfirm = onVideoEffectsApplied
+                                    onLiveChange = onVideoEffectsApplied,
+                                    onBack = { subPicker = AttectGlassSubPicker.NONE },
+                                    onClose = onDismiss
                                 )
                             }
                         }
@@ -664,6 +670,7 @@ private fun AttectGlassKeyboardLayoutPicker(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .weight(1f, fill = false)
             .verticalScroll(rememberScrollState())
     ) {
         values.forEachIndexed { index, value ->
@@ -740,8 +747,9 @@ private fun AttectGlassVideoUpscalerPicker(
     initialDebanding: Boolean,
     initialFakeHdr: Boolean,
     backdrop: Backdrop,
-    onCancel: () -> Unit,
-    onConfirm: (upscaler: String, sharpness: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit
+    onLiveChange: (upscaler: String, sharpness: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit,
+    onBack: () -> Unit,
+    onClose: () -> Unit
 ) {
     val context = LocalContext.current
     val names = remember(context) { context.resources.getStringArray(R.array.video_upscaler_names) }
@@ -752,6 +760,19 @@ private fun AttectGlassVideoUpscalerPicker(
     var debanding by remember(initialDebanding) { mutableStateOf(initialDebanding) }
     var fakeHdr by remember(initialFakeHdr) { mutableStateOf(initialFakeHdr) }
 
+    fun emitLive(
+        up: String = selectedUpscaler,
+        sharp: Int = sharpness,
+        deband: Boolean = debanding,
+        hdr: Boolean = fakeHdr
+    ) {
+        selectedUpscaler = up
+        sharpness = sharp
+        debanding = deband
+        fakeHdr = hdr
+        onLiveChange(up, sharp, deband, hdr)
+    }
+
     Text(
         text = stringResource(R.string.title_video_upscaler),
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -759,164 +780,195 @@ private fun AttectGlassVideoUpscalerPicker(
     )
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .weight(1f, fill = false)
             .verticalScroll(rememberScrollState())
     ) {
-        values.forEachIndexed { index, value ->
-            val name = names.getOrNull(index) ?: value
-            val selected = value == selectedUpscaler
+        // 2-column grid of upscaler modes so all 6 fit cleanly on landscape phone screens
+        val pairs = remember(values, names) {
+            values.indices.chunked(2)
+        }
+        pairs.forEach { rowIndices ->
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                        else Color.White.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    .clickable { selectedUpscaler = value }
-                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = 1.5.dp,
-                            color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            shape = CircleShape
-                        )
-                ) {
-                    if (selected) {
+                rowIndices.forEach { index ->
+                    val value = values[index]
+                    val name = names.getOrNull(index) ?: value
+                    val selected = value == selectedUpscaler
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                else Color.White.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable { emitLive(up = value) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(9.dp)
+                                .size(16.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
+                                .border(
+                                    width = 1.5.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    shape = CircleShape
+                                )
+                        ) {
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (rowIndices.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
+        // Compact sharpness bar with immediate live update
         Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
                 text = stringResource(R.string.title_video_sharpness),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            Slider(
+                value = sharpness.toFloat(),
+                onValueChange = { raw ->
+                    val stepped = ((raw / 5f).toInt() * 5).coerceIn(0, 100)
+                    if (stepped != sharpness) {
+                        emitLive(sharp = stepped)
+                    }
+                },
+                valueRange = 0f..100f,
+                steps = 19,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = "$sharpness%",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.primary
             )
         }
-        Slider(
-            value = sharpness.toFloat(),
-            onValueChange = { sharpness = it.toInt().coerceIn(0, 100) },
-            valueRange = 0f..100f,
-            steps = 19,
-            modifier = Modifier.fillMaxWidth()
-        )
 
-        val toggles = listOf(
-            Triple(stringResource(R.string.title_video_debanding), debanding) { debanding = !debanding },
-            Triple(stringResource(R.string.title_video_fake_hdr), fakeHdr) { fakeHdr = !fakeHdr }
-        )
-        toggles.forEach { (label, checked, onToggle) ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                        else Color.White.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    .clickable(onClick = onToggle)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (checked) MaterialTheme.colorScheme.primary else Color.Transparent)
-                        .border(
-                            width = 1.5.dp,
-                            color = if (checked) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            shape = RoundedCornerShape(6.dp)
-                        )
-                ) {
-                    if (checked) {
-                        Text(
-                            text = "✓",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
+        // Side-by-side Debanding & Fake-HDR toggles with immediate live update
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val toggles = listOf(
+                Triple(stringResource(R.string.title_video_debanding), debanding) {
+                    emitLive(deband = !debanding)
+                },
+                Triple(stringResource(R.string.title_video_fake_hdr), fakeHdr) {
+                    emitLive(hdr = !fakeHdr)
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+            )
+            toggles.forEach { (label, checked, onToggle) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
+                            else Color.White.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable(onClick = onToggle)
+                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(if (checked) MaterialTheme.colorScheme.primary else Color.Transparent)
+                            .border(
+                                width = 1.5.dp,
+                                color = if (checked) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                shape = RoundedCornerShape(5.dp)
+                            )
+                    ) {
+                        if (checked) {
+                            Text(
+                                text = "✓",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
-
-    Spacer(modifier = Modifier.height(6.dp))
 
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         GlassActionButton(
-            text = stringResource(android.R.string.cancel),
-            onClick = onCancel,
+            text = stringResource(android.R.string.ok),
+            onClick = onBack,
             backdrop = backdrop,
             nestedInGlass = true,
             modifier = Modifier.weight(1f)
         )
         GlassActionButton(
-            text = stringResource(android.R.string.ok),
-            onClick = { onConfirm(selectedUpscaler, sharpness, debanding, fakeHdr) },
+            text = stringResource(R.string.codec_diagnostics_close),
+            onClick = onClose,
             primary = true,
             backdrop = backdrop,
             nestedInGlass = true,

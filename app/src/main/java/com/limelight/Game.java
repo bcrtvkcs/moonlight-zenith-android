@@ -2668,6 +2668,28 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         container.setPadding(padH, padV, padH, padV);
         scroll.addView(container);
 
+        final TextView sharpLabel = new TextView(this);
+        sharpLabel.setPadding(0, (int) (12 * density), 0, (int) (4 * density));
+        sharpLabel.setText(getString(R.string.title_video_sharpness) + ": " + prefConfig.videoSharpness + "%");
+
+        final SeekBar sharpSeek = new SeekBar(this);
+        sharpSeek.setMax(100);
+        sharpSeek.setProgress(VulkanVideoConfig.clampSharpnessPercent(prefConfig.videoSharpness));
+
+        final CheckBox debandCheck = new CheckBox(this);
+        debandCheck.setText(R.string.title_video_debanding);
+        debandCheck.setChecked(prefConfig.videoDebanding);
+
+        final CheckBox fakeHdrCheck = new CheckBox(this);
+        fakeHdrCheck.setText(R.string.title_video_fake_hdr);
+        fakeHdrCheck.setChecked(prefConfig.videoFakeHdr);
+
+        final Runnable applyLive = () -> applyInStreamVideoEffects(
+                selectedUpscaler[0],
+                sharpSeek.getProgress(),
+                debandCheck.isChecked(),
+                fakeHdrCheck.isChecked());
+
         RadioGroup radioGroup = new RadioGroup(this);
         for (int i = 0; i < values.length; i++) {
             RadioButton rb = new RadioButton(this);
@@ -2680,24 +2702,20 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             rb.setOnCheckedChangeListener((btn, isChecked) -> {
                 if (isChecked) {
                     selectedUpscaler[0] = val;
+                    applyLive.run();
                 }
             });
             radioGroup.addView(rb);
         }
         container.addView(radioGroup);
-
-        final TextView sharpLabel = new TextView(this);
-        sharpLabel.setPadding(0, (int) (12 * density), 0, (int) (4 * density));
-        sharpLabel.setText(getString(R.string.title_video_sharpness) + ": " + prefConfig.videoSharpness + "%");
         container.addView(sharpLabel);
-
-        final SeekBar sharpSeek = new SeekBar(this);
-        sharpSeek.setMax(100);
-        sharpSeek.setProgress(VulkanVideoConfig.clampSharpnessPercent(prefConfig.videoSharpness));
         sharpSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 sharpLabel.setText(getString(R.string.title_video_sharpness) + ": " + progress + "%");
+                if (fromUser) {
+                    applyLive.run();
+                }
             }
 
             @Override
@@ -2709,26 +2727,15 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             }
         });
         container.addView(sharpSeek);
-
-        final CheckBox debandCheck = new CheckBox(this);
-        debandCheck.setText(R.string.title_video_debanding);
-        debandCheck.setChecked(prefConfig.videoDebanding);
+        debandCheck.setOnCheckedChangeListener((btn, isChecked) -> applyLive.run());
         container.addView(debandCheck);
-
-        final CheckBox fakeHdrCheck = new CheckBox(this);
-        fakeHdrCheck.setText(R.string.title_video_fake_hdr);
-        fakeHdrCheck.setChecked(prefConfig.videoFakeHdr);
+        fakeHdrCheck.setOnCheckedChangeListener((btn, isChecked) -> applyLive.run());
         container.addView(fakeHdrCheck);
 
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.title_video_upscaler)
                 .setView(scroll)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> applyInStreamVideoEffects(
-                        selectedUpscaler[0],
-                        sharpSeek.getProgress(),
-                        debandCheck.isChecked(),
-                        fakeHdrCheck.isChecked()))
+                .setPositiveButton(R.string.codec_diagnostics_close, null)
                 .show();
     }
 
@@ -2738,6 +2745,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             upscalerValue = PreferenceConfiguration.DEFAULT_VIDEO_UPSCALER;
         }
         int clampedSharpness = VulkanVideoConfig.clampSharpnessPercent(sharpnessPercent);
+        boolean modeOrToggleChanged = !upscalerValue.equals(prefConfig.videoUpscaler)
+                || debanding != prefConfig.videoDebanding
+                || fakeHdr != prefConfig.videoFakeHdr;
         prefConfig.videoUpscaler = upscalerValue;
         prefConfig.videoSharpness = clampedSharpness;
         prefConfig.videoDebanding = debanding;
@@ -2754,13 +2764,10 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         VulkanVideoConfig vkCfg = VulkanVideoConfig.fromPreferences(prefConfig);
         if (vulkanVideoBridge != null) {
             vulkanVideoBridge.updateConfig(vkCfg);
-            Toast.makeText(this,
-                    getString(R.string.title_video_upscaler) + ": " + vkCfg.formatActivePipelineBadge(),
-                    Toast.LENGTH_SHORT).show();
-        } else if (willStreamHdr && vkCfg.isAnyEffectEnabled()) {
-            Toast.makeText(this, R.string.vulkan_upscaler_hdr_bypass_toast, Toast.LENGTH_LONG).show();
-        } else if (vkCfg.isAnyEffectEnabled()) {
-            Toast.makeText(this, R.string.vulkan_upscaler_next_stream_toast, Toast.LENGTH_LONG).show();
+        } else if (modeOrToggleChanged && willStreamHdr && vkCfg.isAnyEffectEnabled()) {
+            Toast.makeText(this, R.string.vulkan_upscaler_hdr_bypass_toast, Toast.LENGTH_SHORT).show();
+        } else if (modeOrToggleChanged && vkCfg.isAnyEffectEnabled()) {
+            Toast.makeText(this, R.string.vulkan_upscaler_next_stream_toast, Toast.LENGTH_SHORT).show();
         }
 
         syncAttectQuickSettingsState();
