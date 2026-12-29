@@ -2,9 +2,11 @@
 #define ZENITH_VULKAN_PRESENTER_H
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "vk_loader.h"
@@ -20,6 +22,12 @@ enum UpscalerMode : int32_t {
     UP_CAS = 5
 };
 
+enum WarmupTier : int32_t {
+    WARMUP_TIER_IDLE = 0,   // Lowest priority + inter-pipeline yield (~1/4x background)
+    WARMUP_TIER_MENU = 1,   // Background priority when Attect menu opens (~1/2x)
+    WARMUP_TIER_URGENT = 2  // Normal priority when user selects an uncompiled mode (1x)
+};
+
 struct PostProcessConfig {
     int32_t upscalerMode = UP_NONE;
     float sharpness01 = 0.5f;   // [0..1]
@@ -27,7 +35,7 @@ struct PostProcessConfig {
     bool fakeHdr = false;
     bool stretchVideo = false;
     float brightness = 0.0f;    // [-1..1], neutral 0
-    float contrast = 0.0f;      // [-0.5..1], neutral 0 (shader uses clamp(contrast+1, 0.5, 2))
+    float contrast = 0.0f;      // [-0.5..1], neutral 0
     float gamma = 1.0f;         // [0.1..5], neutral 1
     float saturation = 1.0f;    // [0..2], neutral 1
 
@@ -42,21 +50,23 @@ struct PostProcessConfig {
 /**
  * Pure native Android Vulkan 1.1 video presenter for Moonlight Zenith.
  *
- * Imports MediaCodec ImageReader AHardwareBuffers directly via
- * VK_ANDROID_external_memory_android_hardware_buffer + VK_KHR_sampler_ycbcr_conversion
- * (zero CPU copies, zero OpenGL/EGL), then runs Bannerlator FP16 SPIR-V spatial upscalers
- * (SGSR 1.0 Std/HQ, FSR 1.0 EASU+RCAS, NIS FP16, CAS), optional Color/Fake-HDR, and
- * terminal Debanding before presenting onto the Android SurfaceView swapchain.
+ * Imports MediaCodec ImageReader AHardwareBuffers via cached
+ * VK_ANDROID_external_memory_android_hardware_buffer + VK_KHR_sampler_ycbcr_conversion,
+ * compiles only the active shader pipeline on startup using a persistent disk VkPipelineCache,
+ * and pre-warms remaining modes in the background with 3-tier priority scaling.
  */
 class ZenithVulkanPresenter {
 public:
     ZenithVulkanPresenter(ANativeWindow* window, int32_t surfaceW, int32_t surfaceH,
-                          int32_t videoW, int32_t videoH);
+                          int32_t videoW, int32_t videoH,
+                          const std::string& pipelineCachePath,
+                          const PostProcessConfig& initialConfig);
     ~ZenithVulkanPresenter();
 
     bool initialize();
     void onSurfaceResized(int32_t surfaceW, int32_t surfaceH);
     void setConfig(const PostProcessConfig& cfg);
+    void setWarmupTier(int32_t tier);
     bool renderFrame(AHardwareBuffer* ahb, int32_t srcW, int32_t srcH);
 
     float getLastFrameGpuMs() const;
@@ -67,6 +77,18 @@ public:
 private:
     static constexpr uint32_t kMaxFramesInFlight = 2;
     static constexpr size_t kMaxCachedAhbs = 8;
+
+    enum PipelineSlotId : int32_t {
+        SLOT_SGSR = 0,
+        SLOT_SGSR_HQ = 1,
+        SLOT_FSR1 = 2,
+        SLOT_CAS = 3,
+        SLOT_NIS = 4,
+        SLOT_DEBAND = 5,
+        SLOT_HDR = 6,
+        SLOT_COLOR = 7,
+        SLOT_COUNT = 8
+    };
 
     struct RenderTarget {
         VkImage image = VK_NULL_HANDLE;
@@ -109,9 +131,19 @@ private:
     void destroySwapchain();
     bool createRenderPasses();
     bool createDescriptorsAndSamplers();
-    bool createPipelines();
+    bool createNisCoefficientBuffer();
+    bool createPipelineCacheFromDisk();
+    void savePipelineCacheToDisk();
+    bool createBasePipelinesAndInitialConfig();
+    bool compilePipelineSlot(int32_t slotId);
     void destroyPipelines();
     bool createFrameSlots();
+
+    void startWarmupThread();
+    void stopWarmupThread();
+    void warmupLoop();
+    static int32_t slotForUpscalerMode(int32_t upMode);
+    bool isUpscalerReady(int32_t upMode) const;
 
     bool ensureTarget(RenderTarget& target, uint32_t width, uint32_t height);
     void destroyTarget(RenderTarget& target);
@@ -145,6 +177,7 @@ private:
     int32_t surfaceH_ = 0;
     int32_t videoW_ = 0;
     int32_t videoH_ = 0;
+    std::string pipelineCachePath_;
 
     VkApi vk_;
     AhbApi ahbApi_;
@@ -155,6 +188,7 @@ private:
 
     std::mutex mutex_;
     PostProcessConfig config_;
+    int32_t lastReadyUpMode_ = UP_NONE;
 
     VkInstance instance_ = VK_NULL_HANDLE;
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
@@ -174,10 +208,20 @@ private:
     VkRenderPass offscreenRenderPass_ = VK_NULL_HANDLE;
     VkRenderPass swapchainRenderPass_ = VK_NULL_HANDLE;
 
+    VkPipelineCache pipelineCache_ = VK_NULL_HANDLE;
+    std::atomic<bool> pipelineCacheDirty_{false};
+
     VkSampler linearSampler_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout stdDsLayout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout nisUboDsLayout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
     VkPipelineLayout stdPipelineLayout_ = VK_NULL_HANDLE;
+    VkPipelineLayout nisPipelineLayout_ = VK_NULL_HANDLE;
+
+    // NIS3 FP32 coefficient UBO (set 1, binding 0)
+    VkBuffer nisCoefBuffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory nisCoefMemory_ = VK_NULL_HANDLE;
+    VkDescriptorSet nisCoefDs_ = VK_NULL_HANDLE;
 
     // Cached YCbCr conversion for opaque MediaCodec AHardwareBuffers
     uint64_t cachedExternalFormat_ = 0;
@@ -187,7 +231,7 @@ private:
     VkPipelineLayout ycbcrPipelineLayout_ = VK_NULL_HANDLE;
     PipelinePair ycbcrBlitPipeline_{};
 
-    // Shader modules & graphics pipelines
+    // Shader modules & lazily compiled graphics pipelines
     VkShaderModule vertModule_ = VK_NULL_HANDLE;
     VkShaderModule windowFragModule_ = VK_NULL_HANDLE;
     PipelinePair blitPipeline_{};
@@ -195,14 +239,27 @@ private:
     PipelinePair sgsrHqPipeline_{};
     VkPipeline fsrEasuOffscreenPipeline_ = VK_NULL_HANDLE;
     PipelinePair fsrRcasPipeline_{};
-    PipelinePair nisPipeline_{};
+    VkPipeline nisLumaOffscreenPipeline_ = VK_NULL_HANDLE;
+    PipelinePair nis3Pipeline_{};
     PipelinePair casPipeline_{};
     PipelinePair colorPipeline_{};
     PipelinePair hdrPipeline_{};
     PipelinePair debandPipeline_{};
 
+    std::atomic<bool> slotReady_[SLOT_COUNT]{};
+    std::atomic<bool> slotFailed_[SLOT_COUNT]{};
+
+    // 3-tier background warmup thread
+    std::mutex warmupMutex_;
+    std::condition_variable warmupCv_;
+    std::thread warmupThread_;
+    bool warmupStop_ = false;
+    int32_t warmupTier_ = WARMUP_TIER_IDLE;
+    int32_t urgentSlot_ = -1;
+
     // Offscreen GPU targets
     RenderTarget srcTarget_;      // videoW x videoH (clean R8G8B8A8_UNORM after YCbCr ingest)
+    RenderTarget nisLumaTarget_;  // videoW x videoH (RGB + luma in A for NIS3 FP32)
     RenderTarget midTarget_;      // outW x outH (FSR1 EASU / CAS intermediate)
     RenderTarget fxA_;            // swapW x swapH (post-effect ping-pong A)
     RenderTarget fxB_;            // swapW x swapH (post-effect ping-pong B)

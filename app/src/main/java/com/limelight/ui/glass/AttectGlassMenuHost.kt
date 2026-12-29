@@ -530,10 +530,7 @@ private fun AttectGlassMenuScreen(
                                     initialSharpness = quickState.sharpnessPercent,
                                     initialDebanding = quickState.debandingEnabled,
                                     initialFakeHdr = quickState.fakeHdrEnabled,
-                                    backdrop = panelBackdrop,
-                                    onLiveChange = onVideoEffectsApplied,
-                                    onBack = { subPicker = AttectGlassSubPicker.NONE },
-                                    onClose = onDismiss
+                                    onLiveChange = onVideoEffectsApplied
                                 )
                             }
                         }
@@ -747,10 +744,7 @@ private fun ColumnScope.AttectGlassVideoUpscalerPicker(
     initialSharpness: Int,
     initialDebanding: Boolean,
     initialFakeHdr: Boolean,
-    backdrop: Backdrop,
-    onLiveChange: (upscaler: String, sharpness: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit,
-    onBack: () -> Unit,
-    onClose: () -> Unit
+    onLiveChange: (upscaler: String, sharpness: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val names = remember(context) { context.resources.getStringArray(R.array.video_upscaler_names) }
@@ -954,27 +948,6 @@ private fun ColumnScope.AttectGlassVideoUpscalerPicker(
                 }
             }
         }
-    }
-
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        GlassActionButton(
-            text = stringResource(android.R.string.ok),
-            onClick = onBack,
-            backdrop = backdrop,
-            nestedInGlass = true,
-            modifier = Modifier.weight(1f)
-        )
-        GlassActionButton(
-            text = stringResource(R.string.codec_diagnostics_close),
-            onClick = onClose,
-            primary = true,
-            backdrop = backdrop,
-            nestedInGlass = true,
-            modifier = Modifier.weight(1f)
-        )
     }
 }
 

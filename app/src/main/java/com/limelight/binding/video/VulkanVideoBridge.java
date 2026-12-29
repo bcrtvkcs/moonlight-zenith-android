@@ -1,6 +1,7 @@
 package com.limelight.binding.video;
 
 import android.annotation.TargetApi;
+import android.content.Context;
 import android.graphics.ImageFormat;
 import android.hardware.HardwareBuffer;
 import android.media.Image;
@@ -13,26 +14,30 @@ import android.view.Surface;
 
 import com.limelight.LimeLog;
 
+import java.io.File;
 import java.util.ArrayDeque;
 
 /**
  * Bridge connecting Android's MediaCodec decoder output to the standalone native Vulkan 1.1
  * upscaling & post-processing presenter ({@code libzenith_video.so}).
  *
- * Pipeline (Android 10+ / API 29+):
- *   MediaCodec -> ImageReader (ImageFormat.PRIVATE, USAGE_GPU_SAMPLED_IMAGE)
- *              -> HardwareBuffer (zero-copy AHardwareBuffer import via Vulkan YCbCr)
- *              -> FP16 Upscaler (SGSR / FSR 1 / NIS / CAS) + Post-FX (Fake-HDR / Debanding)
- *              -> SurfaceView Swapchain
- *
- * Zero-regression guarantee: this class is never instantiated and {@code libzenith_video.so} is
- * never loaded during normal streaming when all upscaling/post-processing options are OFF or
- * when HDR10 is active.
+ * Key properties:
+ * - Zero UI-thread freeze: ImageReader is created immediately (<1 ms), while Vulkan device/swapchain
+ *   creation and persistent VkPipelineCache loading run asynchronously on {@code presenterThread}.
+ * - 3-tier background warmup: only the active initial mode compiles at stream start; remaining modes
+ *   pre-warm on a background thread (IDLE ~1/4x -> MENU ~1/2x -> URGENT 1x on selection).
+ * - Zero-regression guarantee: never instantiated and {@code libzenith_video.so} is never loaded
+ *   when upscaling/post-processing are OFF or when HDR10 is active.
  */
 public final class VulkanVideoBridge {
 
+    public static final int WARMUP_TIER_IDLE = 0;
+    public static final int WARMUP_TIER_MENU = 1;
+    public static final int WARMUP_TIER_URGENT = 2;
+
     private static final int IMAGE_READER_MAX_IMAGES = 5;
     private static final int MAX_HELD_IMAGES = 2;
+    private static final String PIPELINE_CACHE_FILENAME = "zenith_vk_pipeline_cache.bin";
 
     private static final Object LIBRARY_LOCK = new Object();
     private static boolean libraryLoadAttempted = false;
@@ -47,7 +52,11 @@ public final class VulkanVideoBridge {
     private Handler presenterHandler;
     private ImageReader imageReader;
     private long nativeHandle = 0L;
+    private int pendingResizeW = 0;
+    private int pendingResizeH = 0;
+    private int currentWarmupTier = WARMUP_TIER_IDLE;
     private volatile boolean presentationStopped = false;
+    private volatile boolean initFailed = false;
     private volatile VulkanVideoConfig currentConfig;
 
     private static boolean ensureLibraryLoaded() {
@@ -71,6 +80,24 @@ public final class VulkanVideoBridge {
 
     public static boolean isNativeAvailable() {
         return ensureLibraryLoaded();
+    }
+
+    /**
+     * Triggers Vulkan 1.1 AHB+YCbCr capability probing on a background thread so
+     * {@link #isSupported()} returns instantaneously without blocking the UI thread.
+     */
+    public static void prewarmSupportAsync() {
+        if (Build.VERSION.SDK_INT < VulkanVideoConfig.MIN_API_LEVEL) {
+            return;
+        }
+        synchronized (LIBRARY_LOCK) {
+            if (cachedSupported != null) {
+                return;
+            }
+        }
+        Thread t = new Thread(VulkanVideoBridge::isSupported, "VulkanSupportProbe");
+        t.setDaemon(true);
+        t.start();
     }
 
     public static boolean isSupported() {
@@ -123,33 +150,45 @@ public final class VulkanVideoBridge {
         this.currentConfig = initialConfig;
     }
 
+    /**
+     * Immediately prepares the ImageReader decoder target (<1 ms on UI thread) and schedules
+     * Vulkan device, swapchain, and persistent VkPipelineCache initialization asynchronously
+     * on {@code presenterThread} before any decoded frames are processed.
+     */
     @TargetApi(Build.VERSION_CODES.Q)
-    public boolean start(Surface displaySurface, int surfaceW, int surfaceH, int videoW, int videoH) {
+    public boolean start(Context context, Surface displaySurface,
+                         int surfaceW, int surfaceH, int videoW, int videoH) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return false;
         }
-        if (displaySurface == null || !displaySurface.isValid() || surfaceW <= 0 || surfaceH <= 0 || videoW <= 0 || videoH <= 0) {
+        if (displaySurface == null || !displaySurface.isValid() ||
+                surfaceW <= 0 || surfaceH <= 0 || videoW <= 0 || videoH <= 0) {
             return false;
         }
         if (!ensureLibraryLoaded()) {
             return false;
         }
 
+        final String cachePath = resolvePipelineCachePath(context);
+
         synchronized (presenterLock) {
-            if (nativeHandle != 0L) {
+            if (imageReader != null) {
                 return true;
             }
-
-            long handle = nativeCreate(displaySurface, surfaceW, surfaceH, videoW, videoH);
-            if (handle == 0L) {
-                LimeLog.warning("Failed to initialize ZenithVulkanPresenter; falling back to direct SurfaceView");
-                return false;
-            }
-
             try {
                 presenterThread = new HandlerThread("Video - Vulkan Presenter", Process.THREAD_PRIORITY_URGENT_DISPLAY);
                 presenterThread.start();
                 presenterHandler = new Handler(presenterThread.getLooper());
+
+                presentationStopped = false;
+                initFailed = false;
+                pendingResizeW = 0;
+                pendingResizeH = 0;
+
+                // Post native Vulkan creation FIRST on presenterHandler so it strictly precedes
+                // every onImageAvailable callback dispatched on the same HandlerThread.
+                presenterHandler.post(() -> initializeNativeOnPresenterThread(
+                        displaySurface, surfaceW, surfaceH, videoW, videoH, cachePath));
 
                 imageReader = ImageReader.newInstance(
                         videoW,
@@ -159,19 +198,67 @@ public final class VulkanVideoBridge {
                         HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
                 imageReader.setOnImageAvailableListener(this::onImageAvailable, presenterHandler);
 
-                nativeHandle = handle;
-                presentationStopped = false;
-                applyConfigLocked(currentConfig);
-                LimeLog.info("VulkanVideoBridge started (" + videoW + "x" + videoH + " -> "
+                LimeLog.info("VulkanVideoBridge scheduled async init (" + videoW + "x" + videoH + " -> "
                         + surfaceW + "x" + surfaceH + ", pipeline=" + currentConfig.formatActivePipelineBadge() + ")");
                 return true;
             } catch (Throwable t) {
                 LimeLog.warning("VulkanVideoBridge setup error: " + t.getMessage());
-                nativeDestroy(handle);
                 cleanupImageReaderAndThreadLocked();
                 return false;
             }
         }
+    }
+
+    private void initializeNativeOnPresenterThread(Surface displaySurface,
+                                                   int surfaceW, int surfaceH,
+                                                   int videoW, int videoH,
+                                                   String cachePath) {
+        synchronized (presenterLock) {
+            if (presentationStopped || nativeHandle != 0L || !displaySurface.isValid()) {
+                return;
+            }
+            VulkanVideoConfig cfg = currentConfig;
+            int w = pendingResizeW > 0 ? pendingResizeW : surfaceW;
+            int h = pendingResizeH > 0 ? pendingResizeH : surfaceH;
+            pendingResizeW = 0;
+            pendingResizeH = 0;
+
+            long handle = nativeCreate(
+                    displaySurface, w, h, videoW, videoH,
+                    cachePath,
+                    cfg.upscalerMode,
+                    cfg.sharpness01,
+                    cfg.debanding,
+                    cfg.fakeHdr,
+                    cfg.stretchVideo);
+            if (handle == 0L) {
+                initFailed = true;
+                LimeLog.warning("Async ZenithVulkanPresenter initialization failed");
+                return;
+            }
+            nativeHandle = handle;
+            if (currentWarmupTier != WARMUP_TIER_IDLE) {
+                nativeSetWarmupTier(nativeHandle, currentWarmupTier);
+            }
+            applyConfigLocked(currentConfig);
+        }
+    }
+
+    private static String resolvePipelineCachePath(Context context) {
+        if (context == null) {
+            return "";
+        }
+        try {
+            File dir = context.getCodeCacheDir();
+            if (dir == null) {
+                dir = context.getCacheDir();
+            }
+            if (dir != null) {
+                return new File(dir, PIPELINE_CACHE_FILENAME).getAbsolutePath();
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
     }
 
     public Surface getDecoderInputSurface() {
@@ -185,8 +272,14 @@ public final class VulkanVideoBridge {
             return;
         }
         synchronized (presenterLock) {
-            if (nativeHandle != 0L && !presentationStopped) {
+            if (presentationStopped) {
+                return;
+            }
+            if (nativeHandle != 0L) {
                 nativeResize(nativeHandle, surfaceW, surfaceH);
+            } else {
+                pendingResizeW = surfaceW;
+                pendingResizeH = surfaceH;
             }
         }
     }
@@ -199,6 +292,15 @@ public final class VulkanVideoBridge {
         synchronized (presenterLock) {
             if (nativeHandle != 0L && !presentationStopped) {
                 applyConfigLocked(config);
+            }
+        }
+    }
+
+    public void setWarmupTier(int tier) {
+        synchronized (presenterLock) {
+            currentWarmupTier = tier;
+            if (nativeHandle != 0L && !presentationStopped) {
+                nativeSetWarmupTier(nativeHandle, tier);
             }
         }
     }
@@ -284,7 +386,7 @@ public final class VulkanVideoBridge {
         }
 
         synchronized (presenterLock) {
-            if (presentationStopped || nativeHandle == 0L) {
+            if (presentationStopped || initFailed || nativeHandle == 0L) {
                 image.close();
                 return;
             }
@@ -355,11 +457,15 @@ public final class VulkanVideoBridge {
 
     private static native boolean nativeIsSupported();
     private static native String nativeProbeGpuName();
-    private static native long nativeCreate(Surface surface, int surfaceW, int surfaceH, int videoW, int videoH);
+    private static native long nativeCreate(Surface surface, int surfaceW, int surfaceH,
+                                            int videoW, int videoH, String pipelineCachePath,
+                                            int upscalerMode, float sharpness01,
+                                            boolean debanding, boolean fakeHdr, boolean stretchVideo);
     private static native void nativeResize(long handle, int surfaceW, int surfaceH);
     private static native void nativeSetConfig(long handle, int upscalerMode, float sharpness01,
                                                boolean debanding, boolean fakeHdr, boolean stretchVideo,
                                                float brightness, float contrast, float gamma, float saturation);
+    private static native void nativeSetWarmupTier(long handle, int tier);
     private static native boolean nativeRenderFrame(long handle, HardwareBuffer hardwareBuffer, int srcW, int srcH);
     private static native float nativeGetLastFrameGpuMs(long handle);
     private static native void nativeDestroy(long handle);

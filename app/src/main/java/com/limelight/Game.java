@@ -714,6 +714,13 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             return;
         }
 
+        // Pre-warm Vulkan 1.1 AHB+YCbCr capability check off the UI thread when upscaling/effects are enabled
+        if (!willStreamHdr &&
+                Build.VERSION.SDK_INT >= VulkanVideoConfig.MIN_API_LEVEL &&
+                VulkanVideoConfig.isPipelineRequested(prefConfig)) {
+            VulkanVideoBridge.prewarmSupportAsync();
+        }
+
         // The connection will be started when the surface gets created
         streamView.getHolder().addCallback(this);
         afterOnCreate(R.drawable.app_icon, () -> {
@@ -789,6 +796,14 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         });
         setOnVideoEffectsApplied((upscalerValue, sharpnessPercent, debanding, fakeHdr) -> {
             applyInStreamVideoEffects(upscalerValue, sharpnessPercent, debanding, fakeHdr);
+            return Unit.INSTANCE;
+        });
+        setOnOverflowMenuVisibilityChanged((visible) -> {
+            if (vulkanVideoBridge != null) {
+                vulkanVideoBridge.setWarmupTier(Boolean.TRUE.equals(visible)
+                        ? VulkanVideoBridge.WARMUP_TIER_MENU
+                        : VulkanVideoBridge.WARMUP_TIER_IDLE);
+            }
             return Unit.INSTANCE;
         });
         syncAttectQuickSettingsState();
@@ -2735,7 +2750,6 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.title_video_upscaler)
                 .setView(scroll)
-                .setPositiveButton(R.string.codec_diagnostics_close, null)
                 .show();
     }
 
@@ -3893,7 +3907,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                     }
                 } else if (Build.VERSION.SDK_INT >= VulkanVideoConfig.MIN_API_LEVEL && VulkanVideoBridge.isSupported()) {
                     VulkanVideoBridge bridge = new VulkanVideoBridge(vkCfg);
-                    if (bridge.start(holder.getSurface(), width, height, prefConfig.width, prefConfig.height)) {
+                    if (bridge.start(Game.this, holder.getSurface(), width, height, prefConfig.width, prefConfig.height)) {
                         vulkanVideoBridge = bridge;
                         decoderRenderer.setOutputSurfaceOverride(bridge.getDecoderInputSurface());
                         decoderRenderer.setVulkanStatusProvider(new MediaCodecDecoderRenderer.VulkanStatusProvider() {

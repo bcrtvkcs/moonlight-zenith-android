@@ -44,7 +44,10 @@ Java_com_limelight_binding_video_VulkanVideoBridge_nativeProbeGpuName(
 JNIEXPORT jlong JNICALL
 Java_com_limelight_binding_video_VulkanVideoBridge_nativeCreate(
         JNIEnv* env, jclass /* clazz */,
-        jobject surface, jint surfaceW, jint surfaceH, jint videoW, jint videoH) {
+        jobject surface, jint surfaceW, jint surfaceH, jint videoW, jint videoH,
+        jstring pipelineCachePath,
+        jint upscalerMode, jfloat sharpness01,
+        jboolean debanding, jboolean fakeHdr, jboolean stretchVideo) {
     if (!surface) {
         return 0;
     }
@@ -52,7 +55,23 @@ Java_com_limelight_binding_video_VulkanVideoBridge_nativeCreate(
     if (!win) {
         return 0;
     }
-    auto* presenter = new ZenithVulkanPresenter(win, surfaceW, surfaceH, videoW, videoH);
+    std::string cachePath;
+    if (pipelineCachePath) {
+        const char* chars = env->GetStringUTFChars(pipelineCachePath, nullptr);
+        if (chars) {
+            cachePath.assign(chars);
+            env->ReleaseStringUTFChars(pipelineCachePath, chars);
+        }
+    }
+    PostProcessConfig initCfg;
+    initCfg.upscalerMode = upscalerMode;
+    initCfg.sharpness01 = sharpness01;
+    initCfg.debanding = (debanding == JNI_TRUE);
+    initCfg.fakeHdr = (fakeHdr == JNI_TRUE);
+    initCfg.stretchVideo = (stretchVideo == JNI_TRUE);
+
+    auto* presenter = new ZenithVulkanPresenter(
+            win, surfaceW, surfaceH, videoW, videoH, cachePath, initCfg);
     if (!presenter->initialize()) {
         delete presenter;
         return 0;
@@ -89,6 +108,14 @@ Java_com_limelight_binding_video_VulkanVideoBridge_nativeSetConfig(
     cfg.gamma = gamma;
     cfg.saturation = saturation;
     p->setConfig(cfg);
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_VulkanVideoBridge_nativeSetWarmupTier(
+        JNIEnv* /* env */, jclass /* clazz */, jlong handle, jint tier) {
+    if (auto* p = fromHandle(handle)) {
+        p->setWarmupTier(tier);
+    }
 }
 
 JNIEXPORT jboolean JNICALL

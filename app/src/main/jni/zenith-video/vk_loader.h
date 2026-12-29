@@ -150,6 +150,9 @@ struct VkApi {
     PFN_vkCmdResetQueryPool CmdResetQueryPool = nullptr;
     PFN_vkCmdWriteTimestamp CmdWriteTimestamp = nullptr;
     PFN_vkGetQueryPoolResults GetQueryPoolResults = nullptr;
+    PFN_vkCreatePipelineCache CreatePipelineCache = nullptr;
+    PFN_vkDestroyPipelineCache DestroyPipelineCache = nullptr;
+    PFN_vkGetPipelineCacheData GetPipelineCacheData = nullptr;
 
     bool loadLibrary() {
         if (GetInstanceProcAddr) {
@@ -271,6 +274,9 @@ struct VkApi {
         CmdResetQueryPool = reinterpret_cast<PFN_vkCmdResetQueryPool>(GetDeviceProcAddr(device, "vkCmdResetQueryPool"));
         CmdWriteTimestamp = reinterpret_cast<PFN_vkCmdWriteTimestamp>(GetDeviceProcAddr(device, "vkCmdWriteTimestamp"));
         GetQueryPoolResults = reinterpret_cast<PFN_vkGetQueryPoolResults>(GetDeviceProcAddr(device, "vkGetQueryPoolResults"));
+        CreatePipelineCache = reinterpret_cast<PFN_vkCreatePipelineCache>(GetDeviceProcAddr(device, "vkCreatePipelineCache"));
+        DestroyPipelineCache = reinterpret_cast<PFN_vkDestroyPipelineCache>(GetDeviceProcAddr(device, "vkDestroyPipelineCache"));
+        GetPipelineCacheData = reinterpret_cast<PFN_vkGetPipelineCacheData>(GetDeviceProcAddr(device, "vkGetPipelineCacheData"));
         return true;
     }
 

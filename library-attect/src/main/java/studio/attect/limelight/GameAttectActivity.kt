@@ -56,6 +56,7 @@ abstract class GameAttectActivity : Activity() {
     var onKeyboardLayoutSelected: ((layoutValue: String) -> Unit)? = null
     var onVideoUpscalerDialogRequested: (() -> Unit)? = null
     var onVideoEffectsApplied: ((upscalerValue: String, sharpnessPercent: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit)? = null
+    var onOverflowMenuVisibilityChanged: ((visible: Boolean) -> Unit)? = null
     var onQuickSettingsStateChanged: ((QuickSettingsState) -> Unit)? = null
 
     var quickSettingsState: QuickSettingsState = QuickSettingsState()
@@ -180,6 +181,7 @@ abstract class GameAttectActivity : Activity() {
 
     fun onExternalOverflowMenuDismissed() {
         isShowOverflowMenu = false
+        onOverflowMenuVisibilityChanged?.invoke(false)
         if (::floatButton.isInitialized) {
             floatButton.visibility = View.VISIBLE
         }
@@ -485,6 +487,7 @@ abstract class GameAttectActivity : Activity() {
 
     private fun toggleOverflowMenu() {
         isShowOverflowMenu = !isShowOverflowMenu
+        onOverflowMenuVisibilityChanged?.invoke(isShowOverflowMenu)
         val handler = customOverflowMenuHandler
         if (handler != null && handler.invoke(isShowOverflowMenu)) {
             overflowLayout.visibility = View.GONE
