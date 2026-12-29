@@ -430,4 +430,14 @@
     <string name="pip_action_play_pause">Play / Pause</string>
     <string name="pip_action_prev_track">Previous Track</string>
     <string name="pip_action_next_track">Next Track</string>
+    <string name="title_enable_adpf">Dynamic performance hints (ADPF)</string>
+    <string name="summary_enable_adpf">Report real video decode timing to Android 12+ PowerHAL to stabilize CPU clocks and reduce frame pacing stutter</string>
+    <string name="summary_enable_adpf_unsupported">PerformanceHintManager is not exposed by this device firmware</string>
+    <string name="title_codec_diagnostics">Codec &amp; decoder diagnostics</string>
+    <string name="summary_codec_diagnostics">Inspect H.264, HEVC, and AV1 hardware decoders, low-latency flags, vendor keys, and ADPF support</string>
+    <string name="codec_diagnostics_dialog_title">Hardware Codec Diagnostics</string>
+    <string name="codec_diagnostics_loading">Inspecting hardware video decoders…</string>
+    <string name="codec_diagnostics_copy">Copy</string>
+    <string name="codec_diagnostics_copied">Diagnostics copied to clipboard</string>
+    <string name="codec_diagnostics_close">Close</string>
 </resources>

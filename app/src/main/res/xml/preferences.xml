@@ -469,6 +469,15 @@
             android:summary="@string/summary_checkbox_reduce_refresh_rate"
             android:defaultValue="false" />
         <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_enable_adpf"
+            android:title="@string/title_enable_adpf"
+            android:summary="@string/summary_enable_adpf"
+            android:defaultValue="true" />
+        <com.limelight.preferences.M3ActionPreference
+            android:key="pref_codec_diagnostics"
+            android:title="@string/title_codec_diagnostics"
+            android:summary="@string/summary_codec_diagnostics" />
+        <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_enable_perf_overlay"
             android:title="@string/title_enable_perf_overlay"
             android:summary="@string/summary_enable_perf_overlay"

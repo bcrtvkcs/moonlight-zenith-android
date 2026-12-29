@@ -40,6 +40,7 @@ public class MediaCodecHelper {
     private static final List<String> refFrameInvalidationHevcPrefixes;
     private static final List<String> useFourSlicesPrefixes;
     private static final List<String> qualcommDecoderPrefixes;
+    private static final List<String> mediatekDecoderPrefixes;
     private static final List<String> kirinDecoderPrefixes;
     private static final List<String> exynosDecoderPrefixes;
     private static final List<String> amlogicDecoderPrefixes;
@@ -218,6 +219,7 @@ public class MediaCodecHelper {
         knownVendorLowLatencyOptions = new LinkedList<>();
 
         knownVendorLowLatencyOptions.add("vendor.qti-ext-dec-low-latency.enable");
+        knownVendorLowLatencyOptions.add("vendor.mtk.ext.vdec.lowlatency.enable");
         knownVendorLowLatencyOptions.add("vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req");
         knownVendorLowLatencyOptions.add("vendor.rtc-ext-dec-low-latency.enable");
         knownVendorLowLatencyOptions.add("vendor.low-latency.enable");
@@ -228,6 +230,13 @@ public class MediaCodecHelper {
 
         qualcommDecoderPrefixes.add("omx.qcom");
         qualcommDecoderPrefixes.add("c2.qti");
+    }
+
+    static {
+        mediatekDecoderPrefixes = new LinkedList<>();
+
+        mediatekDecoderPrefixes.add("omx.mtk");
+        mediatekDecoderPrefixes.add("c2.mtk");
     }
 
     static {
@@ -432,6 +441,34 @@ public class MediaCodecHelper {
         return false;
     }
 
+    public static boolean decoderSupportsLowLatencyFeature(MediaCodecInfo decoderInfo, String mimeType) {
+        return decoderSupportsAndroidRLowLatency(decoderInfo, mimeType);
+    }
+
+    public static List<String> getSupportedLowLatencyVendorParameters(String decoderName) {
+        List<String> matched = new LinkedList<>();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaCodec testCodec = null;
+            try {
+                testCodec = MediaCodec.createByCodecName(decoderName);
+                for (String supportedOption : testCodec.getSupportedVendorParameters()) {
+                    for (String knownLowLatencyOption : knownVendorLowLatencyOptions) {
+                        if (supportedOption.equalsIgnoreCase(knownLowLatencyOption)) {
+                            matched.add(supportedOption);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+            } finally {
+                if (testCodec != null) {
+                    testCodec.release();
+                }
+            }
+        }
+        return matched;
+    }
+
     private static boolean decoderSupportsAndroidRLowLatency(MediaCodecInfo decoderInfo, String mimeType) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
@@ -497,17 +534,43 @@ public class MediaCodecHelper {
         // the first MediaFormat that doesn't fail in configure().
 
         boolean setNewOption = false;
+        String mimeType = videoFormat.getString(MediaFormat.KEY_MIME);
+        String decoderName = decoderInfo.getName();
+        boolean supportsAndroidRLowLatency = decoderSupportsAndroidRLowLatency(decoderInfo, mimeType);
 
-        if (tryNumber < 1) {
-            // Official Android 11+ low latency option (KEY_LOW_LATENCY).
-            videoFormat.setInteger("low-latency", 1);
-            setNewOption = true;
-
-            // If this decoder officially supports FEATURE_LowLatency, we will just use that alone
-            // for try 0. Otherwise, we'll include it as best effort with other options.
-            if (decoderSupportsAndroidRLowLatency(decoderInfo, videoFormat.getString(MediaFormat.KEY_MIME))) {
+        // Decoders that officially advertise Android 11+ FEATURE_LowLatency still benefit from
+        // KEY_PRIORITY=0 (realtime) and SoC-specific operating-rate / MediaTek low-latency keys.
+        // Fall back progressively to standard keys and finally bare "low-latency"=1 if configure() rejects them.
+        if (supportsAndroidRLowLatency) {
+            if (tryNumber == 0) {
+                videoFormat.setInteger("low-latency", 1);
+                videoFormat.setInteger(MediaFormat.KEY_PRIORITY, 0);
+                if (MediaCodecHelper.decoderSupportsMaxOperatingRate(decoderName)) {
+                    videoFormat.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE);
+                } else if (isDecoderInList(mediatekDecoderPrefixes, decoderName)) {
+                    videoFormat.setInteger("vdec-lowlatency", 1);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        videoFormat.setInteger("vendor.mtk.ext.vdec.lowlatency.enable", 1);
+                    }
+                }
                 return true;
             }
+            if (tryNumber == 1) {
+                videoFormat.setInteger("low-latency", 1);
+                videoFormat.setInteger(MediaFormat.KEY_PRIORITY, 0);
+                return true;
+            }
+            if (tryNumber == 2) {
+                videoFormat.setInteger("low-latency", 1);
+                return true;
+            }
+            return false;
+        }
+
+        if (tryNumber < 1) {
+            // Official Android 11+ low latency option (KEY_LOW_LATENCY) as best effort.
+            videoFormat.setInteger("low-latency", 1);
+            setNewOption = true;
         }
 
         if (tryNumber < 2 &&
@@ -530,7 +593,7 @@ public class MediaCodecHelper {
         }
 
         if (tryNumber < 3) {
-            if (MediaCodecHelper.decoderSupportsMaxOperatingRate(decoderInfo.getName())) {
+            if (MediaCodecHelper.decoderSupportsMaxOperatingRate(decoderName)) {
                 videoFormat.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE);
                 setNewOption = true;
             }
@@ -550,7 +613,7 @@ public class MediaCodecHelper {
             // Try vendor-specific low latency options
             //
             // NOTE: Update knownVendorLowLatencyOptions if you modify this code!
-            if (isDecoderInList(qualcommDecoderPrefixes, decoderInfo.getName())) {
+            if (isDecoderInList(qualcommDecoderPrefixes, decoderName)) {
                 // Examples of Qualcomm's vendor extensions for Snapdragon 845:
                 // https://cs.android.com/android/platform/superproject/+/master:hardware/qcom/sdm845/media/mm-video-v4l2/vidc/vdec/src/omx_vdec_extensions.hpp
                 // https://cs.android.com/android/_/android/platform/hardware/qcom/sm8150/media/+/0621ceb1c1b19564999db8293574a0e12952ff6c
@@ -565,7 +628,13 @@ public class MediaCodecHelper {
                     setNewOption = true;
                 }
             }
-            else if (isDecoderInList(kirinDecoderPrefixes, decoderInfo.getName())) {
+            else if (isDecoderInList(mediatekDecoderPrefixes, decoderName)) {
+                if (tryNumber < 4) {
+                    videoFormat.setInteger("vendor.mtk.ext.vdec.lowlatency.enable", 1);
+                    setNewOption = true;
+                }
+            }
+            else if (isDecoderInList(kirinDecoderPrefixes, decoderName)) {
                 if (tryNumber < 4) {
                     // Kirin low latency options
                     // https://developer.huawei.com/consumer/cn/forum/topic/0202325564295980115
@@ -574,14 +643,14 @@ public class MediaCodecHelper {
                     setNewOption = true;
                 }
             }
-            else if (isDecoderInList(exynosDecoderPrefixes, decoderInfo.getName())) {
+            else if (isDecoderInList(exynosDecoderPrefixes, decoderName)) {
                 if (tryNumber < 4) {
                     // Exynos low latency option for H.264 decoder
                     videoFormat.setInteger("vendor.rtc-ext-dec-low-latency.enable", 1);
                     setNewOption = true;
                 }
             }
-            else if (isDecoderInList(amlogicDecoderPrefixes, decoderInfo.getName())) {
+            else if (isDecoderInList(amlogicDecoderPrefixes, decoderName)) {
                 if (tryNumber < 4) {
                     // Amlogic low latency vendor extension
                     // https://github.com/codewalkerster/android_vendor_amlogic_common_prebuilt_libstagefrighthw/commit/41fefc4e035c476d58491324a5fe7666bfc2989e
@@ -763,7 +832,20 @@ public class MediaCodecHelper {
             return false;
         }
 
-        // TODO: Test some AV1 decoders
+        // Allow hardware AV1 decoders that officially advertise Android 11+ FEATURE_LowLatency
+        if (decoderSupportsAndroidRLowLatency(decoderInfo, "video/av01")) {
+            LimeLog.info("Allowing AV1 based on hardware acceleration + FEATURE_LowLatency: " + decoderInfo.getName());
+            return true;
+        }
+
+        // Also allow modern Codec2 hardware AV1 decoders on Android 12+ Media Performance Class devices
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                Build.VERSION.MEDIA_PERFORMANCE_CLASS >= Build.VERSION_CODES.S &&
+                decoderInfo.getName().toLowerCase(Locale.ENGLISH).startsWith("c2.")) {
+            LimeLog.info("Allowing AV1 based on media performance class + C2 hardware decoder: " + decoderInfo.getName());
+            return true;
+        }
+
         return false;
     }
 

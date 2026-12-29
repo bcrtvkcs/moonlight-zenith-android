@@ -401,4 +401,14 @@
     <string name="pip_action_play_pause">Oynat / Duraklat</string>
     <string name="pip_action_prev_track">Önceki Parça</string>
     <string name="pip_action_next_track">Sonraki Parça</string>
+    <string name="title_enable_adpf">Dinamik performans ipuçları (ADPF)</string>
+    <string name="summary_enable_adpf">CPU saat hızlarını sabit tutmak ve takılmaları azaltmak için gerçek video çözümleme sürelerini Android 12+ PowerHAL\'a bildirir</string>
+    <string name="summary_enable_adpf_unsupported">Bu cihazın yazılımı PerformanceHintManager desteğini sunmuyor</string>
+    <string name="title_codec_diagnostics">Kodek ve çözücü tanılama</string>
+    <string name="summary_codec_diagnostics">H.264, HEVC ve AV1 donanım çözücülerini, düşük gecikme bayraklarını, üretici anahtarlarını ve ADPF desteğini inceleyin</string>
+    <string name="codec_diagnostics_dialog_title">Donanım Kodek Tanılama</string>
+    <string name="codec_diagnostics_loading">Donanım video çözücüleri inceleniyor…</string>
+    <string name="codec_diagnostics_copy">Kopyala</string>
+    <string name="codec_diagnostics_copied">Tanılama raporu panoya kopyalandı</string>
+    <string name="codec_diagnostics_close">Kapat</string>
 </resources>

@@ -1,5 +1,7 @@
 package com.limelight.preferences;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -30,6 +32,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.WindowInsets;
@@ -38,6 +41,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultCallback;
@@ -56,6 +60,8 @@ import com.google.android.material.tabs.TabLayoutMediator;
 import com.limelight.LimeLog;
 import com.limelight.PcView;
 import com.limelight.R;
+import com.limelight.binding.video.AdpfHintHelper;
+import com.limelight.binding.video.CodecDiagnosticsHelper;
 import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.ui.background.UiBackgroundManager;
 import com.limelight.ui.glass.StreamSettingsGlassCallbacks;
@@ -377,6 +383,65 @@ public class StreamSettings extends AppCompatActivity {
                     }
                 })
                 .show();
+    }
+
+    public void showCodecDiagnosticsDialog() {
+        float density = getResources().getDisplayMetrics().density;
+        int padH = (int) (20 * density + 0.5f);
+        int padV = (int) (12 * density + 0.5f);
+
+        final ScrollView scrollView = new ScrollView(this);
+        final TextView reportView = new TextView(this);
+        reportView.setPadding(padH, padV, padH, padV);
+        reportView.setTypeface(Typeface.MONOSPACE);
+        reportView.setTextSize(12f);
+        reportView.setTextIsSelectable(true);
+        reportView.setText(R.string.codec_diagnostics_loading);
+        scrollView.addView(reportView);
+
+        final String[] reportHolder = new String[]{null};
+        final androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.codec_diagnostics_dialog_title)
+                .setView(scrollView)
+                .setPositiveButton(R.string.codec_diagnostics_close, null)
+                .setNeutralButton(R.string.codec_diagnostics_copy, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        if (reportHolder[0] != null) {
+                            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                            if (cm != null) {
+                                cm.setPrimaryClip(ClipData.newPlainText("Moonlight Zenith Codec Diagnostics", reportHolder[0]));
+                                Toast.makeText(StreamSettings.this, R.string.codec_diagnostics_copied, Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    }
+                })
+                .show();
+
+        final View copyButton = dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
+        if (copyButton != null) {
+            copyButton.setEnabled(false);
+        }
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String report = CodecDiagnosticsHelper.buildReport(StreamSettings.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        reportHolder[0] = report;
+                        reportView.setText(report);
+                        if (copyButton != null) {
+                            copyButton.setEnabled(true);
+                        }
+                    }
+                });
+            }
+        }, "CodecDiagnostics").start();
     }
 
     void onCategoriesLoaded(final List<CategoryTab> categories, SettingsFragment fragment, final ViewPager2 viewPager) {
@@ -1293,6 +1358,36 @@ public class StreamSettings extends AppCompatActivity {
 
             refreshUiBackgroundPreferenceStates();
             PreferenceScreen screen = getPreferenceScreen();
+
+            PreferenceCategory advCategory =
+                    (PreferenceCategory) findPreference("category_advanced_settings");
+            if (advCategory != null) {
+                Preference adpfPref = findPreference(PreferenceConfiguration.ENABLE_ADPF_PREF_STRING);
+                if (adpfPref != null) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                        advCategory.removePreference(adpfPref);
+                    } else if (!AdpfHintHelper.isSupported(getActivity())) {
+                        adpfPref.setEnabled(false);
+                        if (adpfPref instanceof CheckBoxPreference) {
+                            ((CheckBoxPreference) adpfPref).setChecked(false);
+                        }
+                        adpfPref.setSummary(R.string.summary_enable_adpf_unsupported);
+                    }
+                }
+                Preference diagPref = findPreference(PreferenceConfiguration.CODEC_DIAGNOSTICS_PREF_STRING);
+                if (diagPref != null) {
+                    diagPref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+                        @Override
+                        public boolean onPreferenceClick(Preference preference) {
+                            Activity act = SettingsFragment.this.getActivity();
+                            if (act instanceof StreamSettings) {
+                                ((StreamSettings) act).showCodecDiagnosticsDialog();
+                            }
+                            return true;
+                        }
+                    });
+                }
+            }
 
             // hide on-screen controls category on non touch screen devices
             if (!getActivity().getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {

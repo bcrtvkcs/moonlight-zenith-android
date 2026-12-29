@@ -4,6 +4,25 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.6.0-zenith] - 2026-12-29
+
+### 🧠 Phase 2: ADPF Performance Hints, MediaTek/AV1 Decoder Modernization, Watchdog & Codec Diagnostics
+- **Feat (Android 12+ ADPF `PerformanceHintManager` Integration — `AdpfHintHelper`):**
+  - Registers the active `Video - Renderer (MediaCodec)` and `Video - Choreographer` thread TIDs with Android 12+ (API 31+) `PerformanceHintManager.Session`, reporting real sub-millisecond decode work durations against the active stream frame budget (`1e9 / fps`) to stabilize SoC clocks and reduce governor-induced microstutter.
+  - Added **Dynamic performance hints (ADPF)** toggle (`checkbox_enable_adpf`, default on) under Advanced Settings with automatic API-level/firmware capability detection and full Material 3 + Liquid Glass + EN/TR parity.
+- **Perf (MediaCodecHelper Modernization — MediaTek Dimensity & Hardware AV1 Auto-Whitelist):**
+  - Fixed the Android 11+ `FEATURE_LowLatency` early return in `MediaCodecHelper.setDecoderLowLatencyOptions()` so progressive fallback still applies `KEY_PRIORITY=0` plus Qualcomm `KEY_OPERATING_RATE=Short.MAX_VALUE` and MediaTek Dimensity `vdec-lowlatency` / `vendor.mtk.ext.vdec.lowlatency.enable` keys before falling back cleanly to bare `low-latency=1`.
+  - Modernized `MediaCodecHelper.isDecoderWhitelistedForAv1()` and `MediaCodecDecoderRenderer.findAv1Decoder()` so hardware-accelerated, non-software AV1 decoders with Android 11+ `FEATURE_LowLatency` (or Android 12+ Media Performance Class Codec2 hardware decoders) are automatically eligible in `Auto` mode while preserving `Force H.264` / `Force HEVC` / `Force AV1` overrides.
+- **Reliability (Hardware Decoder Stall Watchdog — `DecoderWatchdog`):**
+  - Added a pure stall detector monitoring active input pressure (including blocked `dequeueInputBuffer` loops) against output dequeuing; escalates cleanly from `FLUSH` to `RESTART` via `MediaCodecDecoderRenderer`'s thread-quiesced recovery path with cooldown and session cap, eliminating silent HEVC/AV1 decoder freezes without closing the stream.
+  - Also ensured `fetchNextInputBuffer()` exits its input wait loop promptly when codec recovery is scheduled, and disabled AV1 RFI alongside AVC/HEVC RFI on odd consecutive crash counts.
+- **Feat (On-Device Hardware Codec & Decoder Diagnostics — `CodecDiagnosticsHelper`):**
+  - Added **Codec & decoder diagnostics** (`pref_codec_diagnostics`) under Advanced Settings to inspect SoC, GPU, display refresh rates, ADPF availability, H.264/HEVC/AV1 hardware decoders, `FEATURE_LowLatency`, vendor low-latency keys, HDR10 Main10, RFI, and 1080p60–4K120 performance points locally without a host connection, with one-tap clipboard copy.
+- **Tests:**
+  - Added `AdpfHintHelperTest` and `DecoderWatchdogTest` JVM unit tests.
+
+---
+
 ## [v3.5.0-zenith] - 2026-12-29
 
 ### ⚡ Phase 1: Enhanced Telemetry, High-Hz/Bitrate Unlocks, External Display Fix, ALLM & Native `-O3`

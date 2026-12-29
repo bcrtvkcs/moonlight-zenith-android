@@ -106,6 +106,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private VideoStats lastWindowVideoStats;
     private VideoStats globalVideoStats;
 
+    private final AdpfHintHelper adpfHintHelper;
+    private final DecoderWatchdog decoderWatchdog;
+
     private long lastTimestampUs;
     private int lastFrameNumber;
     private long baseTimestampUs;
@@ -256,8 +259,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     }
 
     private MediaCodecInfo findAv1Decoder(PreferenceConfiguration prefs) {
-        // For now, don't use AV1 unless explicitly requested
-        if (prefs.videoFormat != PreferenceConfiguration.FormatOption.FORCE_AV1) {
+        // Don't return anything if H.264 or HEVC is explicitly forced
+        if (prefs.videoFormat == PreferenceConfiguration.FormatOption.FORCE_H264 ||
+                prefs.videoFormat == PreferenceConfiguration.FormatOption.FORCE_HEVC) {
             return null;
         }
 
@@ -266,7 +270,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             if (!MediaCodecHelper.isDecoderWhitelistedForAv1(decoderInfo)) {
                 LimeLog.info("Found AV1 decoder, but it's not whitelisted - "+decoderInfo.getName());
 
-                // Force HEVC enabled if the user asked for it
+                // Force AV1 enabled if the user asked for it
                 if (prefs.videoFormat == PreferenceConfiguration.FormatOption.FORCE_AV1) {
                     LimeLog.info("Forcing AV1 enabled despite non-whitelisted decoder");
                 }
@@ -275,7 +279,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     LimeLog.info("Using non-whitelisted AV1 decoder to meet performance point");
                 }
                 // Use AV1 if the H.264 decoder is unable to meet the performance point and we have no HEVC decoder
-                else if (hevcDecoder == null && decoderCanMeetPerformancePointWithAv1AndNotAvc(decoderInfo, avcDecoder, prefs)) {
+                else if (hevcDecoder == null && avcDecoder != null && decoderCanMeetPerformancePointWithAv1AndNotAvc(decoderInfo, avcDecoder, prefs)) {
                     LimeLog.info("Using non-whitelisted AV1 decoder to meet performance point");
                 }
                 else {
@@ -308,6 +312,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.activeWindowVideoStats = new VideoStats();
         this.lastWindowVideoStats = new VideoStats();
         this.globalVideoStats = new VideoStats();
+        this.adpfHintHelper = new AdpfHintHelper(activity, prefs.fps, prefs.enableAdpf);
+        this.decoderWatchdog = new DecoderWatchdog();
 
         avcDecoder = findAvcDecoder();
         if (avcDecoder != null) {
@@ -376,7 +382,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         LimeLog.info("Requesting "+optimalSlicesPerFrame+" slices per frame");
 
         if (consecutiveCrashCount % 2 == 1) {
-            refFrameInvalidationAvc = refFrameInvalidationHevc = false;
+            refFrameInvalidationAvc = refFrameInvalidationHevc = refFrameInvalidationAv1 = false;
             LimeLog.warning("Disabling RFI due to previous crash");
         }
     }
@@ -705,6 +711,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.initialHeight = height;
         this.videoFormat = format;
         this.refreshRate = redrawRate;
+        this.adpfHintHelper.updateTargetFps(redrawRate);
 
         return initializeDecoder(false);
     }
@@ -734,6 +741,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 nextInputBufferIndex = -1;
                 outputBufferQueue.clear();
                 lastPresentedFrameNs = 0;
+                decoderWatchdog.onRecoveryStarted(System.nanoTime());
 
                 // If we just need a flush, do so now with all threads quiesced.
                 if (codecRecoveryType.get() == CR_RECOVERY_TYPE_FLUSH) {
@@ -1033,6 +1041,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         choreographerHandler.post(new Runnable() {
             @Override
             public void run() {
+                adpfHintHelper.registerThread(Process.myTid());
                 Choreographer.getInstance().postFrameCallback(MediaCodecDecoderRenderer.this);
             }
         });
@@ -1043,6 +1052,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         rendererThread = new Thread() {
             @Override
             public void run() {
+                adpfHintHelper.registerThread(Process.myTid());
                 BufferInfo info = new BufferInfo();
                 while (!stopping) {
                     try {
@@ -1054,6 +1064,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                             int lastIndex = outIndex;
 
                             numFramesOut++;
+                            decoderWatchdog.onOutputFrameDequeued(decodeDoneNs);
 
                             // Render the latest frame now if frame pacing isn't in balanced mode
                             if (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED) {
@@ -1110,6 +1121,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                             long decodeTimeUs = computeDecodeTimeUs(presentationTimeUs, decodeDoneNs);
                             if (decodeTimeUs >= 0 && decodeTimeUs < 1_000_000L) {
                                 activeWindowVideoStats.recordDecodeTimeUs(decodeTimeUs);
+                                adpfHintHelper.reportWorkDurationNanos(decodeTimeUs * 1000L);
                                 if (!USE_FRAME_RENDER_TIME) {
                                     activeWindowVideoStats.totalTimeMs += decodeTimeUs / 1000L;
                                 }
@@ -1117,6 +1129,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 long delta = SystemClock.uptimeMillis() - (presentationTimeUs / 1000);
                                 if (delta >= 0 && delta < 1000) {
                                     activeWindowVideoStats.decoderTimeMs += delta;
+                                    if (delta > 0) {
+                                        adpfHintHelper.reportWorkDurationNanos(delta * 1_000_000L);
+                                    }
                                     if (!USE_FRAME_RENDER_TIME) {
                                         activeWindowVideoStats.totalTimeMs += delta;
                                     }
@@ -1125,6 +1140,20 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         } else {
                             switch (outIndex) {
                                 case MediaCodec.INFO_TRY_AGAIN_LATER:
+                                    DecoderWatchdog.Action watchdogAction =
+                                            decoderWatchdog.evaluate(System.nanoTime(), foreground, stopping);
+                                    if (watchdogAction == DecoderWatchdog.Action.FLUSH) {
+                                        if (codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_FLUSH)) {
+                                            LimeLog.warning("Decoder watchdog detected stall; scheduling decoder flush (recovery #" +
+                                                    decoderWatchdog.getTotalRecoveries() + ")");
+                                        }
+                                    } else if (watchdogAction == DecoderWatchdog.Action.RESTART) {
+                                        if (codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART) ||
+                                                codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_FLUSH, CR_RECOVERY_TYPE_RESTART)) {
+                                            LimeLog.warning("Decoder watchdog detected persistent stall; scheduling decoder restart (recovery #" +
+                                                    decoderWatchdog.getTotalRecoveries() + ")");
+                                        }
+                                    }
                                     break;
                                 case MediaCodec.INFO_OUTPUT_FORMAT_CHANGED:
                                     LimeLog.info("Output format changed");
@@ -1161,8 +1190,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         try {
             // If we don't have an input buffer index yet, fetch one now
-            while (nextInputBufferIndex < 0 && !stopping) {
+            while (nextInputBufferIndex < 0 && !stopping && codecRecoveryType.get() == CR_RECOVERY_TYPE_NONE) {
                 nextInputBufferIndex = videoDecoder.dequeueInputBuffer(10000);
+                if (nextInputBufferIndex < 0) {
+                    decoderWatchdog.onInputActivity(System.nanoTime());
+                }
             }
 
             // Get the backing ByteBuffer for the input buffer index
@@ -1281,10 +1313,13 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             // status back to true.
             Thread.currentThread().interrupt();
         }
+
+        adpfHintHelper.close();
     }
 
     @Override
     public void cleanup() {
+        adpfHintHelper.close();
         videoDecoder.release();
     }
 
@@ -1683,8 +1718,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         numFramesIn++;
 
         // Record high-resolution submission timing for sub-ms decode time and displayed frame age
+        long submitNs = System.nanoTime();
         long receiveDelayNs = enqueueTimeUs > receiveTimeUs ? (enqueueTimeUs - receiveTimeUs) * 1000L : 0L;
-        recordFrameSubmitted(timestampUs, System.nanoTime(), receiveDelayNs);
+        recordFrameSubmitted(timestampUs, submitNs, receiveDelayNs);
+        decoderWatchdog.onInputFrameSubmitted(submitNs);
 
         // Copy data from our buffer list into the input buffer
         putIntoNextInputBuffer(decodeUnitData, 0, decodeUnitLength);
@@ -1961,6 +1998,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             str += "Average end-to-end client latency: "+renderer.getAverageEndToEndLatency()+"ms"+DELIMITER;
             str += "Average hardware decoder latency: "+renderer.getAverageDecoderLatency()+"ms"+DELIMITER;
             str += "Frame pacing mode: "+renderer.prefs.framePacing+DELIMITER;
+            str += "ADPF enabled/active: "+renderer.prefs.enableAdpf+"/"+renderer.adpfHintHelper.isSessionActive()+DELIMITER;
+            str += "Watchdog recoveries: "+renderer.decoderWatchdog.getTotalRecoveries()+DELIMITER;
 
             if (originalException instanceof CodecException) {
                 CodecException ce = (CodecException) originalException;
