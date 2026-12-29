@@ -93,8 +93,8 @@ public class VideoStatsTest {
         assertEquals(60.0f, fps.renderedFps, 0.1f);
         assertEquals(3.0f, combined.getAverageDecoderTimeMs(), 0.01f);
         assertEquals(7.0f, combined.getAverageDisplayedFrameAgeMs(), 0.01f);
-        assertEquals(119, combined.getFrameIntervalSampleCount());
-        // Worst 2 frames out of 119: 33.33ms + 16.67ms => avg 25ms => 40 FPS
+        assertEquals(120, combined.getFrameIntervalSampleCount());
+        // Worst 2 frames out of 120: 33.33ms + 16.67ms => avg 25ms => 40 FPS
         assertEquals(40.0f, fps.onePercentLowFps, 0.5f);
 
         VideoStats copy = new VideoStats();
