@@ -1,5 +1,7 @@
 package com.limelight.binding.audio;
 
+import android.media.AudioDeviceInfo;
+
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -7,7 +9,9 @@ import com.limelight.preferences.PreferenceConfiguration;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class SwitchableAudioRendererTest {
 
@@ -173,5 +177,17 @@ public class SwitchableAudioRendererTest {
         renderer.cleanup();
         assertEquals(1, created[1].stopCalls);
         assertEquals(1, created[1].cleanupCalls);
+    }
+
+    @Test
+    public void testBluetoothDeviceTypeClassification() {
+        assertTrue(AudioRouteHelper.isBluetoothDeviceType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP));
+        assertTrue(AudioRouteHelper.isBluetoothDeviceType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO));
+        assertTrue(AudioRouteHelper.isBluetoothDeviceType(AudioDeviceInfo.TYPE_BLE_HEADSET));
+        assertTrue(AudioRouteHelper.isBluetoothDeviceType(AudioDeviceInfo.TYPE_BLE_SPEAKER));
+        assertTrue(AudioRouteHelper.isBluetoothDeviceType(AudioDeviceInfo.TYPE_HEARING_AID));
+        assertFalse(AudioRouteHelper.isBluetoothDeviceType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER));
+        assertFalse(AudioRouteHelper.isBluetoothDeviceType(AudioDeviceInfo.TYPE_WIRED_HEADPHONES));
+        assertFalse(AudioRouteHelper.isBluetoothDeviceType(AudioDeviceInfo.TYPE_USB_HEADSET));
     }
 }

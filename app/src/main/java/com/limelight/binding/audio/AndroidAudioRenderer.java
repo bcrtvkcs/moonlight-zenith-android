@@ -19,6 +19,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private final boolean enableAudioFx;
 
     private AudioTrack track;
+    private volatile boolean bluetoothRouteActive;
 
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
         this.context = context;
@@ -94,12 +95,15 @@ public class AndroidAudioRenderer implements AudioRenderer {
         LimeLog.info("Audio channel config: "+String.format("0x%X", channelConfig));
 
         bytesPerFrame = audioConfiguration.channelCount * samplesPerFrame * 2;
+        bluetoothRouteActive = AudioRouteHelper.isBluetoothOutputActive(context);
 
         // We're not supposed to request less than the minimum
         // buffer size for our buffer, but it appears that we can
         // do this on many devices and it lowers audio latency.
         // We'll try the small buffer size first and if it fails,
         // use the recommended larger buffer size.
+        // On Bluetooth A2DP / BLE Audio routes, skip low-latency and tiny 2-frame
+        // buffers to avoid periodic wireless buffer underruns.
 
         for (int i = 0; i < 4; i++) {
             boolean lowLatency;
@@ -125,6 +129,10 @@ public class AndroidAudioRenderer implements AudioRenderer {
                     throw new IllegalStateException();
             }
 
+            if (bluetoothRouteActive && (lowLatency || i == 2)) {
+                continue;
+            }
+
             switch (i) {
                 case 0:
                 case 2:
@@ -134,10 +142,15 @@ public class AndroidAudioRenderer implements AudioRenderer {
                 case 1:
                 case 3:
                     // Try the larger buffer size
-                    bufferSize = Math.max(AudioTrack.getMinBufferSize(sampleRate,
+                    int minBuf = AudioTrack.getMinBufferSize(sampleRate,
                             channelConfig,
-                            AudioFormat.ENCODING_PCM_16BIT),
-                            bytesPerFrame * 2);
+                            AudioFormat.ENCODING_PCM_16BIT);
+                    if (bluetoothRouteActive) {
+                        int btFloor = Math.max(minBuf * 2, bytesPerFrame * 16);
+                        bufferSize = Math.max(minBuf, btFloor);
+                    } else {
+                        bufferSize = Math.max(minBuf, bytesPerFrame * 2);
+                    }
 
                     // Round to next frame
                     bufferSize = (((bufferSize + (bytesPerFrame - 1)) / bytesPerFrame) * bytesPerFrame);
@@ -187,11 +200,12 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void playDecodedAudio(short[] audioData) {
-        // Only queue up to 40 ms of pending audio data in addition to what AudioTrack is buffering for us.
-        if (MoonBridge.getPendingAudioDuration() < 40) {
+        // Bound pending queue duration (40 ms on low-latency wired/speaker, 120 ms on Bluetooth A2DP)
+        int pendingLimitMs = bluetoothRouteActive ? 120 : 40;
+        if (MoonBridge.getPendingAudioDuration() < pendingLimitMs) {
             // This will block until the write is completed. That can cause a backlog
             // of pending audio data, so we do the above check to be able to bound
-            // latency at 40 ms in that situation.
+            // latency in that situation.
             track.write(audioData, 0, audioData.length);
         }
         else {

@@ -23,15 +23,25 @@ JNIEXPORT jlong JNICALL
 Java_com_limelight_binding_audio_OboeAudioRenderer_nativeCreateAndOpen(
         JNIEnv* /* env */, jclass /* clazz */,
         jint sampleRate, jint channelCount, jint samplesPerFrame,
-        jboolean enableAudioFx, jint sdkInt) {
+        jboolean enableAudioFx, jboolean bluetoothRoute, jint sdkInt) {
     auto engine = std::make_shared<OboeAudioEngine>(
             sampleRate, channelCount, samplesPerFrame,
-            enableAudioFx == JNI_TRUE, sdkInt);
+            enableAudioFx == JNI_TRUE, bluetoothRoute == JNI_TRUE, sdkInt);
     if (engine->open() != 0) {
         engine->close();
         return 0;
     }
     return reinterpret_cast<jlong>(new EngineHandle(std::move(engine)));
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_audio_OboeAudioRenderer_nativeSetBluetoothRoute(
+        JNIEnv* /* env */, jclass /* clazz */, jlong handle, jboolean bluetoothRoute) {
+    auto* ptr = fromHandle(handle);
+    if (!ptr || !(*ptr)) {
+        return;
+    }
+    (*ptr)->setBluetoothRoute(bluetoothRoute == JNI_TRUE);
 }
 
 JNIEXPORT jint JNICALL
