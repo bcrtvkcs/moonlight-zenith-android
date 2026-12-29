@@ -145,6 +145,11 @@ struct VkApi {
     PFN_vkWaitForFences WaitForFences = nullptr;
     PFN_vkResetFences ResetFences = nullptr;
     PFN_vkGetAndroidHardwareBufferPropertiesANDROID GetAndroidHardwareBufferPropertiesANDROID = nullptr;
+    PFN_vkCreateQueryPool CreateQueryPool = nullptr;
+    PFN_vkDestroyQueryPool DestroyQueryPool = nullptr;
+    PFN_vkCmdResetQueryPool CmdResetQueryPool = nullptr;
+    PFN_vkCmdWriteTimestamp CmdWriteTimestamp = nullptr;
+    PFN_vkGetQueryPoolResults GetQueryPoolResults = nullptr;
 
     bool loadLibrary() {
         if (GetInstanceProcAddr) {
@@ -260,6 +265,12 @@ struct VkApi {
         LOAD_DEV(ResetFences);
         LOAD_DEV(GetAndroidHardwareBufferPropertiesANDROID);
 #undef LOAD_DEV
+        // Optional GPU timestamp query functions
+        CreateQueryPool = reinterpret_cast<PFN_vkCreateQueryPool>(GetDeviceProcAddr(device, "vkCreateQueryPool"));
+        DestroyQueryPool = reinterpret_cast<PFN_vkDestroyQueryPool>(GetDeviceProcAddr(device, "vkDestroyQueryPool"));
+        CmdResetQueryPool = reinterpret_cast<PFN_vkCmdResetQueryPool>(GetDeviceProcAddr(device, "vkCmdResetQueryPool"));
+        CmdWriteTimestamp = reinterpret_cast<PFN_vkCmdWriteTimestamp>(GetDeviceProcAddr(device, "vkCmdWriteTimestamp"));
+        GetQueryPoolResults = reinterpret_cast<PFN_vkGetQueryPoolResults>(GetDeviceProcAddr(device, "vkGetQueryPoolResults"));
         return true;
     }
 

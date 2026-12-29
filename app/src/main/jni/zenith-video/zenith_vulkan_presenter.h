@@ -66,6 +66,7 @@ public:
 
 private:
     static constexpr uint32_t kMaxFramesInFlight = 2;
+    static constexpr size_t kMaxCachedAhbs = 8;
 
     struct RenderTarget {
         VkImage image = VK_NULL_HANDLE;
@@ -86,6 +87,7 @@ private:
         bool isYcbcr = false;
         uint32_t width = 0;
         uint32_t height = 0;
+        uint64_t lastUsedSeq = 0;
     };
 
     struct FrameSlot {
@@ -93,7 +95,7 @@ private:
         VkSemaphore imageAvailable = VK_NULL_HANDLE;
         VkSemaphore renderFinished = VK_NULL_HANDLE;
         VkFence inFlight = VK_NULL_HANDLE;
-        ImportedAhb imported;
+        bool hasPendingTimestamp = false;
     };
 
     struct PipelinePair {
@@ -107,7 +109,6 @@ private:
     void destroySwapchain();
     bool createRenderPasses();
     bool createDescriptorsAndSamplers();
-    bool createNisCoefficientBuffer();
     bool createPipelines();
     void destroyPipelines();
     bool createFrameSlots();
@@ -118,8 +119,10 @@ private:
     bool ensureYcbcrPipeline(const VkAndroidHardwareBufferFormatPropertiesANDROID& fmtProps);
     void destroyYcbcrResources();
 
+    const ImportedAhb* acquireImportedAhb(AHardwareBuffer* ahb);
     bool importAhb(AHardwareBuffer* ahb, ImportedAhb& out);
     void destroyImportedAhb(ImportedAhb& imp);
+    void clearAhbCache();
 
     VkShaderModule createShaderModule(const uint32_t* code, size_t sizeBytes);
     VkPipeline createGraphicsPipeline(VkPipelineLayout layout, VkRenderPass renderPass,
@@ -173,15 +176,8 @@ private:
 
     VkSampler linearSampler_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout stdDsLayout_ = VK_NULL_HANDLE;
-    VkDescriptorSetLayout nisUboDsLayout_ = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
     VkPipelineLayout stdPipelineLayout_ = VK_NULL_HANDLE;
-    VkPipelineLayout nisPipelineLayout_ = VK_NULL_HANDLE;
-
-    // NIS coefficient UBO (set 1, binding 0)
-    VkBuffer nisCoefBuffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory nisCoefMemory_ = VK_NULL_HANDLE;
-    VkDescriptorSet nisCoefDs_ = VK_NULL_HANDLE;
 
     // Cached YCbCr conversion for opaque MediaCodec AHardwareBuffers
     uint64_t cachedExternalFormat_ = 0;
@@ -199,8 +195,7 @@ private:
     PipelinePair sgsrHqPipeline_{};
     VkPipeline fsrEasuOffscreenPipeline_ = VK_NULL_HANDLE;
     PipelinePair fsrRcasPipeline_{};
-    VkPipeline nisLumaOffscreenPipeline_ = VK_NULL_HANDLE;
-    PipelinePair nis3Pipeline_{};
+    PipelinePair nisPipeline_{};
     PipelinePair casPipeline_{};
     PipelinePair colorPipeline_{};
     PipelinePair hdrPipeline_{};
@@ -208,10 +203,16 @@ private:
 
     // Offscreen GPU targets
     RenderTarget srcTarget_;      // videoW x videoH (clean R8G8B8A8_UNORM after YCbCr ingest)
-    RenderTarget nisLumaTarget_;  // videoW x videoH (RGB + luma in A for NIS3)
-    RenderTarget midTarget_;      // outW x outH (FSR1 EASU intermediate)
+    RenderTarget midTarget_;      // outW x outH (FSR1 EASU / CAS intermediate)
     RenderTarget fxA_;            // swapW x swapH (post-effect ping-pong A)
     RenderTarget fxB_;            // swapW x swapH (post-effect ping-pong B)
+
+    std::vector<ImportedAhb> ahbCache_;
+    uint64_t frameSeq_ = 0;
+
+    VkQueryPool timestampPool_ = VK_NULL_HANDLE;
+    float timestampPeriodNs_ = 0.0f;
+    bool timestampsSupported_ = false;
 
     VkCommandPool commandPool_ = VK_NULL_HANDLE;
     FrameSlot frames_[kMaxFramesInFlight]{};

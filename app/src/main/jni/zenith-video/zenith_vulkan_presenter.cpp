@@ -13,9 +13,7 @@
 #include "shaders/sgsr_quality_half_frag.h"
 #include "shaders/fsr_easu_half_frag.h"
 #include "shaders/fsr_rcas_half_frag.h"
-#include "shaders/nis_luma_half_frag.h"
-#include "shaders/nis3_half_frag.h"
-#include "shaders/nis_coef.h"
+#include "shaders/nis_frag.h"
 #include "shaders/cas_ffx_half_frag.h"
 #include "shaders/color_frag.h"
 #include "shaders/hdr_frag.h"
@@ -58,11 +56,7 @@ struct FsrRcasPC {
     float outH;
 };
 
-struct NisLumaPC {
-    float ndc[4];
-};
-
-struct Nis3PC {
+struct NisPC {
     float ndc[4];
     float viewportInfo[4];
     float sharpness;
@@ -260,7 +254,6 @@ bool ZenithVulkanPresenter::initialize() {
     if (!createSwapchain()) return false;
     if (!createRenderPasses()) return false;
     if (!createDescriptorsAndSamplers()) return false;
-    if (!createNisCoefficientBuffer()) return false;
     if (!createPipelines()) return false;
     if (!createFrameSlots()) return false;
 
@@ -364,6 +357,8 @@ bool ZenithVulkanPresenter::pickPhysicalDeviceAndCreateLogicalDevice() {
                 graphicsQueueFamily_ = i;
                 gpuName_ = props.deviceName;
                 hasForeignQueueExt_ = hasExtension(exts, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
+                timestampPeriodNs_ = props.limits.timestampPeriod;
+                timestampsSupported_ = (qProps[i].timestampValidBits > 0 && timestampPeriodNs_ > 0.0f);
                 break;
             }
         }
@@ -675,29 +670,14 @@ bool ZenithVulkanPresenter::createDescriptorsAndSamplers() {
         return false;
     }
 
-    VkDescriptorSetLayoutBinding uboBinding{};
-    uboBinding.binding = 0;
-    uboBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    uboBinding.descriptorCount = 1;
-    uboBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-
-    VkDescriptorSetLayoutCreateInfo uboDslci{};
-    uboDslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    uboDslci.bindingCount = 1;
-    uboDslci.pBindings = &uboBinding;
-    if (vk_.CreateDescriptorSetLayout(device_, &uboDslci, nullptr, &nisUboDsLayout_) != VK_SUCCESS) {
-        return false;
-    }
-
     VkDescriptorPoolSize poolSizes[] = {
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64},
-            {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4}
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64}
     };
     VkDescriptorPoolCreateInfo dpci{};
     dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     dpci.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    dpci.maxSets = 68;
-    dpci.poolSizeCount = 2;
+    dpci.maxSets = 64;
+    dpci.poolSizeCount = 1;
     dpci.pPoolSizes = poolSizes;
     if (vk_.CreateDescriptorPool(device_, &dpci, nullptr, &descriptorPool_) != VK_SUCCESS) {
         return false;
@@ -718,76 +698,6 @@ bool ZenithVulkanPresenter::createDescriptorsAndSamplers() {
         return false;
     }
 
-    VkDescriptorSetLayout nisLayouts[] = {stdDsLayout_, nisUboDsLayout_};
-    VkPipelineLayoutCreateInfo nisPlci{};
-    nisPlci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    nisPlci.setLayoutCount = 2;
-    nisPlci.pSetLayouts = nisLayouts;
-    nisPlci.pushConstantRangeCount = 1;
-    nisPlci.pPushConstantRanges = &pcRange;
-    if (vk_.CreatePipelineLayout(device_, &nisPlci, nullptr, &nisPipelineLayout_) != VK_SUCCESS) {
-        return false;
-    }
-
-    return true;
-}
-
-bool ZenithVulkanPresenter::createNisCoefficientBuffer() {
-    const VkDeviceSize uboSize = sizeof(kNisCoefScale) + sizeof(kNisCoefUsm);
-
-    VkBufferCreateInfo bci{};
-    bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bci.size = uboSize;
-    bci.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
-    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    if (vk_.CreateBuffer(device_, &bci, nullptr, &nisCoefBuffer_) != VK_SUCCESS) {
-        return false;
-    }
-
-    VkMemoryRequirements req{};
-    vk_.GetBufferMemoryRequirements(device_, nisCoefBuffer_, &req);
-    uint32_t memIdx = findMemoryType(
-            req.memoryTypeBits,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (memIdx == UINT32_MAX) {
-        return false;
-    }
-
-    VkMemoryAllocateInfo mai{};
-    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    mai.allocationSize = req.size;
-    mai.memoryTypeIndex = memIdx;
-    if (vk_.AllocateMemory(device_, &mai, nullptr, &nisCoefMemory_) != VK_SUCCESS) {
-        return false;
-    }
-    vk_.BindBufferMemory(device_, nisCoefBuffer_, nisCoefMemory_, 0);
-
-    void* mapped = nullptr;
-    if (vk_.MapMemory(device_, nisCoefMemory_, 0, uboSize, 0, &mapped) != VK_SUCCESS || !mapped) {
-        return false;
-    }
-    std::memcpy(mapped, kNisCoefScale, sizeof(kNisCoefScale));
-    std::memcpy(static_cast<uint8_t*>(mapped) + sizeof(kNisCoefScale), kNisCoefUsm, sizeof(kNisCoefUsm));
-    vk_.UnmapMemory(device_, nisCoefMemory_);
-
-    VkDescriptorSetAllocateInfo dsai{};
-    dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    dsai.descriptorPool = descriptorPool_;
-    dsai.descriptorSetCount = 1;
-    dsai.pSetLayouts = &nisUboDsLayout_;
-    if (vk_.AllocateDescriptorSets(device_, &dsai, &nisCoefDs_) != VK_SUCCESS) {
-        return false;
-    }
-
-    VkDescriptorBufferInfo dbi{nisCoefBuffer_, 0, uboSize};
-    VkWriteDescriptorSet w{};
-    w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet = nisCoefDs_;
-    w.dstBinding = 0;
-    w.descriptorCount = 1;
-    w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    w.pBufferInfo = &dbi;
-    vk_.UpdateDescriptorSets(device_, 1, &w, 0, nullptr);
     return true;
 }
 
@@ -900,7 +810,7 @@ bool ZenithVulkanPresenter::createPipelines() {
     if (!makePair(sgsr_half_code, sizeof(sgsr_half_code), stdPipelineLayout_, sgsrPipeline_)) return false;
     if (!makePair(sgsr_quality_half_code, sizeof(sgsr_quality_half_code), stdPipelineLayout_, sgsrHqPipeline_)) return false;
     if (!makePair(fsr_rcas_half_code, sizeof(fsr_rcas_half_code), stdPipelineLayout_, fsrRcasPipeline_)) return false;
-    if (!makePair(nis3_half_code, sizeof(nis3_half_code), nisPipelineLayout_, nis3Pipeline_)) return false;
+    if (!makePair(nis_code, sizeof(nis_code), stdPipelineLayout_, nisPipeline_)) return false;
     if (!makePair(cas_ffx_half_code, sizeof(cas_ffx_half_code), stdPipelineLayout_, casPipeline_)) return false;
     if (!makePair(color_code, sizeof(color_code), stdPipelineLayout_, colorPipeline_)) return false;
     if (!makePair(hdr_code, sizeof(hdr_code), stdPipelineLayout_, hdrPipeline_)) return false;
@@ -911,12 +821,6 @@ bool ZenithVulkanPresenter::createPipelines() {
     fsrEasuOffscreenPipeline_ = createGraphicsPipeline(stdPipelineLayout_, offscreenRenderPass_, easuMod);
     vk_.DestroyShaderModule(device_, easuMod, nullptr);
     if (!fsrEasuOffscreenPipeline_) return false;
-
-    VkShaderModule nisLumaMod = createShaderModule(nis_luma_half_code, sizeof(nis_luma_half_code));
-    if (!nisLumaMod) return false;
-    nisLumaOffscreenPipeline_ = createGraphicsPipeline(stdPipelineLayout_, offscreenRenderPass_, nisLumaMod);
-    vk_.DestroyShaderModule(device_, nisLumaMod, nullptr);
-    if (!nisLumaOffscreenPipeline_) return false;
 
     return true;
 }
@@ -931,7 +835,7 @@ void ZenithVulkanPresenter::destroyPipelines() {
     destroyPair(sgsrPipeline_);
     destroyPair(sgsrHqPipeline_);
     destroyPair(fsrRcasPipeline_);
-    destroyPair(nis3Pipeline_);
+    destroyPair(nisPipeline_);
     destroyPair(casPipeline_);
     destroyPair(colorPipeline_);
     destroyPair(hdrPipeline_);
@@ -939,10 +843,6 @@ void ZenithVulkanPresenter::destroyPipelines() {
     if (fsrEasuOffscreenPipeline_) {
         vk_.DestroyPipeline(device_, fsrEasuOffscreenPipeline_, nullptr);
         fsrEasuOffscreenPipeline_ = VK_NULL_HANDLE;
-    }
-    if (nisLumaOffscreenPipeline_) {
-        vk_.DestroyPipeline(device_, nisLumaOffscreenPipeline_, nullptr);
-        nisLumaOffscreenPipeline_ = VK_NULL_HANDLE;
     }
     if (windowFragModule_) {
         vk_.DestroyShaderModule(device_, windowFragModule_, nullptr);
@@ -981,10 +881,22 @@ bool ZenithVulkanPresenter::createFrameSlots() {
 
     for (uint32_t i = 0; i < kMaxFramesInFlight; ++i) {
         frames_[i].cmd = cmds[i];
+        frames_[i].hasPendingTimestamp = false;
         if (vk_.CreateSemaphore(device_, &sci, nullptr, &frames_[i].imageAvailable) != VK_SUCCESS ||
             vk_.CreateSemaphore(device_, &sci, nullptr, &frames_[i].renderFinished) != VK_SUCCESS ||
             vk_.CreateFence(device_, &fci, nullptr, &frames_[i].inFlight) != VK_SUCCESS) {
             return false;
+        }
+    }
+
+    if (timestampsSupported_ && vk_.CreateQueryPool && vk_.CmdResetQueryPool &&
+        vk_.CmdWriteTimestamp && vk_.GetQueryPoolResults) {
+        VkQueryPoolCreateInfo qpci{};
+        qpci.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+        qpci.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        qpci.queryCount = kMaxFramesInFlight * 2;
+        if (vk_.CreateQueryPool(device_, &qpci, nullptr, &timestampPool_) != VK_SUCCESS) {
+            timestampPool_ = VK_NULL_HANDLE;
         }
     }
     return true;
@@ -1125,9 +1037,7 @@ bool ZenithVulkanPresenter::ensureYcbcrPipeline(const VkAndroidHardwareBufferFor
 
     // External format changed (or first frame): wait idle before replacing immutable YCbCr pipeline
     vk_.DeviceWaitIdle(device_);
-    for (uint32_t i = 0; i < kMaxFramesInFlight; ++i) {
-        destroyImportedAhb(frames_[i].imported);
-    }
+    clearAhbCache();
     destroyYcbcrResources();
 
     VkExternalFormatANDROID extFmt{};
@@ -1250,6 +1160,44 @@ void ZenithVulkanPresenter::destroyYcbcrResources() {
         ycbcrConversion_ = VK_NULL_HANDLE;
     }
     cachedExternalFormat_ = 0;
+}
+
+const ZenithVulkanPresenter::ImportedAhb* ZenithVulkanPresenter::acquireImportedAhb(AHardwareBuffer* ahb) {
+    ++frameSeq_;
+    for (auto& entry : ahbCache_) {
+        if (entry.ahbRef == ahb) {
+            entry.lastUsedSeq = frameSeq_;
+            return &entry;
+        }
+    }
+
+    if (ahbCache_.size() >= kMaxCachedAhbs) {
+        // Wait idle once before evicting the least-recently-used AHB slot
+        vk_.DeviceWaitIdle(device_);
+        size_t lruIdx = 0;
+        for (size_t i = 1; i < ahbCache_.size(); ++i) {
+            if (ahbCache_[i].lastUsedSeq < ahbCache_[lruIdx].lastUsedSeq) {
+                lruIdx = i;
+            }
+        }
+        destroyImportedAhb(ahbCache_[lruIdx]);
+        ahbCache_.erase(ahbCache_.begin() + static_cast<ptrdiff_t>(lruIdx));
+    }
+
+    ImportedAhb imported{};
+    if (!importAhb(ahb, imported)) {
+        return nullptr;
+    }
+    imported.lastUsedSeq = frameSeq_;
+    ahbCache_.push_back(imported);
+    return &ahbCache_.back();
+}
+
+void ZenithVulkanPresenter::clearAhbCache() {
+    for (auto& entry : ahbCache_) {
+        destroyImportedAhb(entry);
+    }
+    ahbCache_.clear();
 }
 
 bool ZenithVulkanPresenter::importAhb(AHardwareBuffer* ahb, ImportedAhb& out) {
@@ -1485,8 +1433,6 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
         return false;
     }
 
-    auto tStart = std::chrono::steady_clock::now();
-
     if (pendingRecreate_) {
         vk_.DeviceWaitIdle(device_);
         destroySwapchain();
@@ -1498,6 +1444,19 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
 
     FrameSlot& slot = frames_[currentFrame_];
     vk_.WaitForFences(device_, 1, &slot.inFlight, VK_TRUE, 2'000'000'000ULL);
+
+    // Read completed hardware GPU shader pass duration from this frame slot's previous submit
+    if (timestampPool_ != VK_NULL_HANDLE && slot.hasPendingTimestamp) {
+        slot.hasPendingTimestamp = false;
+        uint64_t ts[2] = {0, 0};
+        if (vk_.GetQueryPoolResults(device_, timestampPool_, currentFrame_ * 2, 2,
+                                    sizeof(ts), ts, sizeof(uint64_t),
+                                    VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && ts[1] >= ts[0]) {
+            float gpuMs = static_cast<float>(static_cast<double>(ts[1] - ts[0]) *
+                                             static_cast<double>(timestampPeriodNs_) / 1.0e6);
+            lastFrameGpuMs_.store(gpuMs, std::memory_order_relaxed);
+        }
+    }
 
     uint32_t imageIndex = 0;
     VkResult acqRes = vk_.AcquireNextImageKHR(
@@ -1511,13 +1470,16 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
         return false;
     }
 
-    // Safe to replace slot's previous imported AHB now that inFlight fence completed
-    if (!importAhb(ahb, slot.imported)) {
+    auto tPostAcquire = std::chrono::steady_clock::now();
+
+    // Zero-overhead cached AHB import (ImageReader recycles a fixed pool of 5 AHBs)
+    const ImportedAhb* imported = acquireImportedAhb(ahb);
+    if (!imported) {
         return false;
     }
 
-    const uint32_t inW = srcW > 0 ? static_cast<uint32_t>(srcW) : slot.imported.width;
-    const uint32_t inH = srcH > 0 ? static_cast<uint32_t>(srcH) : slot.imported.height;
+    const uint32_t inW = srcW > 0 ? static_cast<uint32_t>(srcW) : imported->width;
+    const uint32_t inH = srcH > 0 ? static_cast<uint32_t>(srcH) : imported->height;
     const uint32_t scW = swapchainExtent_.width;
     const uint32_t scH = swapchainExtent_.height;
     if (inW == 0 || inH == 0 || scW == 0 || scH == 0) {
@@ -1564,10 +1526,6 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
             if (!ensureTarget(midTarget_, static_cast<uint32_t>(outW), static_cast<uint32_t>(outH))) {
                 return false;
             }
-        } else if (upMode == UP_NIS) {
-            if (!ensureTarget(nisLumaTarget_, inW, inH)) {
-                return false;
-            }
         } else if (upMode == UP_CAS && (static_cast<uint32_t>(outW) != inW || static_cast<uint32_t>(outH) != inH)) {
             if (!ensureTarget(midTarget_, static_cast<uint32_t>(outW), static_cast<uint32_t>(outH))) {
                 return false;
@@ -1583,6 +1541,11 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
     cbbi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vk_.BeginCommandBuffer(slot.cmd, &cbbi);
 
+    if (timestampPool_ != VK_NULL_HANDLE) {
+        vk_.CmdResetQueryPool(slot.cmd, timestampPool_, currentFrame_ * 2, 2);
+        vk_.CmdWriteTimestamp(slot.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestampPool_, currentFrame_ * 2);
+    }
+
     // Transition imported AHB image to SHADER_READ_ONLY_OPTIMAL
     VkImageMemoryBarrier ahbBarrier{};
     ahbBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -1592,7 +1555,7 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
     ahbBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     ahbBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     ahbBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    ahbBarrier.image = slot.imported.image;
+    ahbBarrier.image = imported->image;
     ahbBarrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vk_.CmdPipelineBarrier(slot.cmd,
                            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
@@ -1604,19 +1567,19 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
     if (!anyProcessing) {
         // Fast single-pass direct blit (e.g. user toggled Upscaler/Effects OFF mid-stream from Attect)
         BlitPC pc{{fitNdc[0], fitNdc[1], fitNdc[2], fitNdc[3]}, 0};
-        VkPipeline pipe = slot.imported.isYcbcr ? ycbcrBlitPipeline_.swapchain : blitPipeline_.swapchain;
-        VkPipelineLayout layout = slot.imported.isYcbcr ? ycbcrPipelineLayout_ : stdPipelineLayout_;
+        VkPipeline pipe = imported->isYcbcr ? ycbcrBlitPipeline_.swapchain : blitPipeline_.swapchain;
+        VkPipelineLayout layout = imported->isYcbcr ? ycbcrPipelineLayout_ : stdPipelineLayout_;
         recordQuadPass(slot.cmd, swapchainRenderPass_, scFb, scW, scH,
-                       pipe, layout, slot.imported.descriptorSet, VK_NULL_HANDLE,
+                       pipe, layout, imported->descriptorSet, VK_NULL_HANDLE,
                        &pc, sizeof(pc), true);
     } else {
         // Pass 0: Zero-copy hardware YUV -> R8G8B8A8_UNORM srcTarget at exact video resolution
         {
             BlitPC pc{{-1.0f, -1.0f, 1.0f, 1.0f}, 0};
-            VkPipeline pipe = slot.imported.isYcbcr ? ycbcrBlitPipeline_.offscreen : blitPipeline_.offscreen;
-            VkPipelineLayout layout = slot.imported.isYcbcr ? ycbcrPipelineLayout_ : stdPipelineLayout_;
+            VkPipeline pipe = imported->isYcbcr ? ycbcrBlitPipeline_.offscreen : blitPipeline_.offscreen;
+            VkPipelineLayout layout = imported->isYcbcr ? ycbcrPipelineLayout_ : stdPipelineLayout_;
             recordQuadPass(slot.cmd, offscreenRenderPass_, srcTarget_.framebuffer, inW, inH,
-                           pipe, layout, slot.imported.descriptorSet, VK_NULL_HANDLE,
+                           pipe, layout, imported->descriptorSet, VK_NULL_HANDLE,
                            &pc, sizeof(pc), true);
         }
 
@@ -1663,13 +1626,7 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
                            stdPipelineLayout_, midTarget_.descriptorSet, VK_NULL_HANDLE,
                            &rcas, sizeof(rcas), true);
         } else if (upMode == UP_NIS) {
-            NisLumaPC lumaPc{{fullNdc[0], fullNdc[1], fullNdc[2], fullNdc[3]}};
-            recordQuadPass(slot.cmd, offscreenRenderPass_, nisLumaTarget_.framebuffer, inW, inH,
-                           nisLumaOffscreenPipeline_, stdPipelineLayout_,
-                           srcTarget_.descriptorSet, VK_NULL_HANDLE,
-                           &lumaPc, sizeof(lumaPc), true);
-
-            Nis3PC nisPc{};
+            NisPC nisPc{};
             std::memcpy(nisPc.ndc, fitNdc, sizeof(fitNdc));
             nisPc.viewportInfo[0] = 1.0f / static_cast<float>(inW);
             nisPc.viewportInfo[1] = 1.0f / static_cast<float>(inH);
@@ -1677,8 +1634,8 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
             nisPc.viewportInfo[3] = static_cast<float>(inH);
             nisPc.sharpness = sharp01;
             recordQuadPass(slot.cmd, upRp, upFb, scW, scH,
-                           hasPostFx ? nis3Pipeline_.offscreen : nis3Pipeline_.swapchain,
-                           nisPipelineLayout_, nisLumaTarget_.descriptorSet, nisCoefDs_,
+                           hasPostFx ? nisPipeline_.offscreen : nisPipeline_.swapchain,
+                           stdPipelineLayout_, srcTarget_.descriptorSet, VK_NULL_HANDLE,
                            &nisPc, sizeof(nisPc), true);
         } else if (upMode == UP_CAS) {
             // FidelityFX CAS runs 1:1 on input resolution (or scaled intermediate)
@@ -1764,6 +1721,10 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
         }
     }
 
+    if (timestampPool_ != VK_NULL_HANDLE) {
+        vk_.CmdWriteTimestamp(slot.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool_, currentFrame_ * 2 + 1);
+    }
+
     vk_.EndCommandBuffer(slot.cmd);
 
     VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -1781,6 +1742,9 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
         VLOGE("vkQueueSubmit failed");
         return false;
     }
+    if (timestampPool_ != VK_NULL_HANDLE) {
+        slot.hasPendingTimestamp = true;
+    }
 
     VkPresentInfoKHR pi{};
     pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -1796,9 +1760,11 @@ bool ZenithVulkanPresenter::renderFrame(AHardwareBuffer* ahb, int32_t srcW, int3
 
     currentFrame_ = (currentFrame_ + 1u) % kMaxFramesInFlight;
 
-    auto tEnd = std::chrono::steady_clock::now();
-    float ms = std::chrono::duration<float, std::milli>(tEnd - tStart).count();
-    lastFrameGpuMs_.store(ms, std::memory_order_relaxed);
+    if (timestampPool_ == VK_NULL_HANDLE) {
+        auto tEnd = std::chrono::steady_clock::now();
+        float ms = std::chrono::duration<float, std::milli>(tEnd - tPostAcquire).count();
+        lastFrameGpuMs_.store(ms, std::memory_order_relaxed);
+    }
     return true;
 }
 
@@ -1814,12 +1780,16 @@ void ZenithVulkanPresenter::cleanup() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (device_) {
         vk_.DeviceWaitIdle(device_);
+        clearAhbCache();
         for (uint32_t i = 0; i < kMaxFramesInFlight; ++i) {
-            destroyImportedAhb(frames_[i].imported);
             if (frames_[i].inFlight) vk_.DestroyFence(device_, frames_[i].inFlight, nullptr);
             if (frames_[i].imageAvailable) vk_.DestroySemaphore(device_, frames_[i].imageAvailable, nullptr);
             if (frames_[i].renderFinished) vk_.DestroySemaphore(device_, frames_[i].renderFinished, nullptr);
             frames_[i] = {};
+        }
+        if (timestampPool_ && vk_.DestroyQueryPool) {
+            vk_.DestroyQueryPool(device_, timestampPool_, nullptr);
+            timestampPool_ = VK_NULL_HANDLE;
         }
         if (commandPool_) {
             vk_.DestroyCommandPool(device_, commandPool_, nullptr);
@@ -1827,7 +1797,6 @@ void ZenithVulkanPresenter::cleanup() {
         }
 
         destroyTarget(srcTarget_);
-        destroyTarget(nisLumaTarget_);
         destroyTarget(midTarget_);
         destroyTarget(fxA_);
         destroyTarget(fxB_);
@@ -1835,22 +1804,6 @@ void ZenithVulkanPresenter::cleanup() {
         destroyYcbcrResources();
         destroyPipelines();
 
-        if (nisCoefDs_) {
-            vk_.FreeDescriptorSets(device_, descriptorPool_, 1, &nisCoefDs_);
-            nisCoefDs_ = VK_NULL_HANDLE;
-        }
-        if (nisCoefBuffer_) {
-            vk_.DestroyBuffer(device_, nisCoefBuffer_, nullptr);
-            nisCoefBuffer_ = VK_NULL_HANDLE;
-        }
-        if (nisCoefMemory_) {
-            vk_.FreeMemory(device_, nisCoefMemory_, nullptr);
-            nisCoefMemory_ = VK_NULL_HANDLE;
-        }
-        if (nisPipelineLayout_) {
-            vk_.DestroyPipelineLayout(device_, nisPipelineLayout_, nullptr);
-            nisPipelineLayout_ = VK_NULL_HANDLE;
-        }
         if (stdPipelineLayout_) {
             vk_.DestroyPipelineLayout(device_, stdPipelineLayout_, nullptr);
             stdPipelineLayout_ = VK_NULL_HANDLE;
@@ -1858,10 +1811,6 @@ void ZenithVulkanPresenter::cleanup() {
         if (descriptorPool_) {
             vk_.DestroyDescriptorPool(device_, descriptorPool_, nullptr);
             descriptorPool_ = VK_NULL_HANDLE;
-        }
-        if (nisUboDsLayout_) {
-            vk_.DestroyDescriptorSetLayout(device_, nisUboDsLayout_, nullptr);
-            nisUboDsLayout_ = VK_NULL_HANDLE;
         }
         if (stdDsLayout_) {
             vk_.DestroyDescriptorSetLayout(device_, stdDsLayout_, nullptr);
