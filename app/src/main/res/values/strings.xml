@@ -451,4 +451,23 @@
     <string name="summary_checkbox_snappy_input">Reduce touch batching, tighten trackpad tap response, and boost input dispatch priority for faster responsiveness</string>
     <string name="title_async_video_decoder">Experimental async video decoder</string>
     <string name="summary_async_video_decoder">Use event-driven MediaCodec.Callback instead of polling loops (automatically falls back to sync after a crash)</string>
+    <string name="title_video_upscaler">Vulkan video upscaler</string>
+    <string name="summary_video_upscaler">Native Android Vulkan 1.1 FP16 spatial upscaling &amp; sharpening (Android 10+, SDR only; Off keeps zero-copy direct output)</string>
+    <string name="video_upscaler_none">Off (Direct Zero-Copy)</string>
+    <string name="video_upscaler_sgsr">Snapdragon GSR 1.0 (Fast)</string>
+    <string name="video_upscaler_sgsr_hq">Snapdragon GSR 1.0 HQ</string>
+    <string name="video_upscaler_fsr1">AMD FSR 1.0 (EASU + RCAS)</string>
+    <string name="video_upscaler_nis">NVIDIA Image Scaling (NIS)</string>
+    <string name="video_upscaler_cas">FidelityFX CAS (Sharpen)</string>
+    <string name="title_video_sharpness">Upscaler sharpness</string>
+    <string name="summary_video_sharpness">Edge sharpening strength for SGSR, FSR 1.0 RCAS, NIS, and CAS</string>
+    <string name="suffix_video_sharpness">%</string>
+    <string name="title_video_debanding">Anti-banding (Debanding)</string>
+    <string name="summary_video_debanding">Smooth 8-bit video compression gradients in dark skies and shadows via Vulkan post-processing</string>
+    <string name="title_video_fake_hdr">SDR dynamic contrast (Fake-HDR)</string>
+    <string name="summary_video_fake_hdr">Apply real-time local tone enhancement on SDR streams (automatically bypassed when HDR10 is active)</string>
+    <string name="perf_overlay_vulkan_pipeline">Vulkan: %1$s (%.2f ms)</string>
+    <string name="vulkan_upscaler_hdr_bypass_toast">HDR10 active: 8-bit Vulkan upscaling/effects bypassed</string>
+    <string name="vulkan_upscaler_fallback_toast">Vulkan 1.1 AHB presenter unavailable: using direct video output</string>
+    <string name="vulkan_upscaler_next_stream_toast">Vulkan upscaler saved (takes effect on next stream)</string>
 </resources>

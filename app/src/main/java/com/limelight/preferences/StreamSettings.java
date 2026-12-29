@@ -1707,6 +1707,26 @@ public class StreamSettings extends AppCompatActivity {
                 }
             });
 
+            // Remove Vulkan upscaler/post-processing options on devices below Android 10 (API 29)
+            if (Build.VERSION.SDK_INT < com.limelight.binding.video.VulkanVideoConfig.MIN_API_LEVEL) {
+                PreferenceCategory basicCat =
+                        (PreferenceCategory) findPreference("category_basic_settings");
+                if (basicCat != null) {
+                    String[] vkKeys = new String[]{
+                            PreferenceConfiguration.VIDEO_UPSCALER_PREF_STRING,
+                            PreferenceConfiguration.VIDEO_SHARPNESS_PREF_STRING,
+                            PreferenceConfiguration.VIDEO_DEBANDING_PREF_STRING,
+                            PreferenceConfiguration.VIDEO_FAKE_HDR_PREF_STRING
+                    };
+                    for (String key : vkKeys) {
+                        Preference p = findPreference(key);
+                        if (p != null) {
+                            basicCat.removePreference(p);
+                        }
+                    }
+                }
+            }
+
             // Remove HDR preference for devices below Nougat
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
                 LimeLog.info("Excluding HDR toggle based on OS");

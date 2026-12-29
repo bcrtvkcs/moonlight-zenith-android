@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -90,7 +91,8 @@ private enum class AttectChipTone {
 private enum class AttectGlassSubPicker {
     NONE,
     AUDIO_OUTPUT,
-    KEYBOARD_LAYOUT
+    KEYBOARD_LAYOUT,
+    VIDEO_UPSCALER
 }
 
 private data class AttectGlassButtonSpec(
@@ -172,6 +174,10 @@ class AttectGlassMenuHost private constructor(
                         onKeyboardLayoutSelected = { layoutValue ->
                             dismissMenu(notifyActivity = true)
                             activity.onKeyboardLayoutSelected?.invoke(layoutValue)
+                        },
+                        onVideoEffectsApplied = { upscaler, sharpness, deband, fakeHdr ->
+                            dismissMenu(notifyActivity = true)
+                            activity.onVideoEffectsApplied?.invoke(upscaler, sharpness, deband, fakeHdr)
                         },
                         onDismiss = {
                             dismissMenu(notifyActivity = true)
@@ -267,6 +273,7 @@ private fun AttectGlassMenuScreen(
     onAction: (Int) -> Unit,
     onAudioOutputApplied: (clientEnabled: Boolean, hostEnabled: Boolean) -> Unit,
     onKeyboardLayoutSelected: (layoutValue: String) -> Unit,
+    onVideoEffectsApplied: (upscaler: String, sharpness: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val bgState by UiBackgroundManager.state.collectAsState()
@@ -307,7 +314,8 @@ private fun AttectGlassMenuScreen(
 
     val audioLabelBase = stringResource(id = AttectR.string.quick_audio_output)
     val layoutLabelBase = stringResource(id = AttectR.string.quick_keyboard_layout)
-    val row3 = remember(quickState, audioLabelBase, layoutLabelBase) {
+    val upscalerLabelBase = stringResource(id = AttectR.string.quick_video_upscaler)
+    val row3 = remember(quickState, audioLabelBase, layoutLabelBase, upscalerLabelBase) {
         val audioLabel = if (quickState.audioOutputShortLabel.isNotEmpty()) {
             "$audioLabelBase: ${quickState.audioOutputShortLabel}"
         } else {
@@ -318,34 +326,48 @@ private fun AttectGlassMenuScreen(
         } else {
             layoutLabelBase
         }
+        val upscalerLabel = if (quickState.upscalerShortLabel.isNotEmpty()) {
+            "$upscalerLabelBase: ${quickState.upscalerShortLabel}"
+        } else {
+            upscalerLabelBase
+        }
+        val videoFxActive = quickState.upscalerValue != "none" ||
+            quickState.debandingEnabled || quickState.fakeHdrEnabled
         listOf(
-            AttectGlassButtonSpec(AttectR.string.virtual_key_desktop, actionId = GameAttectActivity.ACTION_SHOW_DESKTOP, weight = 1.0f),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_task_view, actionId = GameAttectActivity.ACTION_TASK_VIEW, weight = 1.0f),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_desktop, actionId = GameAttectActivity.ACTION_SHOW_DESKTOP, weight = 0.95f),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_task_view, actionId = GameAttectActivity.ACTION_TASK_VIEW, weight = 0.95f),
             AttectGlassButtonSpec(
                 labelRes = AttectR.string.quick_audio_output,
                 labelOverride = audioLabel,
                 actionId = GameAttectActivity.ACTION_AUDIO_OUTPUT,
-                weight = 1.25f,
+                weight = 1.2f,
                 tone = AttectChipTone.PRIMARY
             ),
             AttectGlassButtonSpec(
                 labelRes = AttectR.string.quick_smart_keyboard,
                 actionId = GameAttectActivity.ACTION_TOGGLE_SMART_KEYBOARD,
-                weight = 1.2f,
+                weight = 1.15f,
                 tone = if (quickState.smartKeyboardEnabled) AttectChipTone.PRIMARY else AttectChipTone.STANDARD
             ),
             AttectGlassButtonSpec(
                 labelRes = AttectR.string.quick_remote_mouse,
                 actionId = GameAttectActivity.ACTION_TOGGLE_REMOTE_MOUSE,
-                weight = 1.2f,
+                weight = 1.15f,
                 tone = if (quickState.remoteDesktopMouseEnabled) AttectChipTone.PRIMARY else AttectChipTone.STANDARD
             ),
             AttectGlassButtonSpec(
                 labelRes = AttectR.string.quick_keyboard_layout,
                 labelOverride = layoutLabel,
                 actionId = GameAttectActivity.ACTION_KEYBOARD_LAYOUT,
-                weight = 1.25f,
+                weight = 1.2f,
                 tone = AttectChipTone.PRIMARY
+            ),
+            AttectGlassButtonSpec(
+                labelRes = AttectR.string.quick_video_upscaler,
+                labelOverride = upscalerLabel,
+                actionId = GameAttectActivity.ACTION_VIDEO_UPSCALER,
+                weight = 1.25f,
+                tone = if (videoFxActive) AttectChipTone.PRIMARY else AttectChipTone.STANDARD
             )
         )
     }
@@ -469,6 +491,8 @@ private fun AttectGlassMenuScreen(
                                             subPicker = AttectGlassSubPicker.AUDIO_OUTPUT
                                         GameAttectActivity.ACTION_KEYBOARD_LAYOUT ->
                                             subPicker = AttectGlassSubPicker.KEYBOARD_LAYOUT
+                                        GameAttectActivity.ACTION_VIDEO_UPSCALER ->
+                                            subPicker = AttectGlassSubPicker.VIDEO_UPSCALER
                                         else -> onAction(actionId)
                                     }
                                 }
@@ -492,6 +516,17 @@ private fun AttectGlassMenuScreen(
                                     backdrop = panelBackdrop,
                                     onCancel = { subPicker = AttectGlassSubPicker.NONE },
                                     onSelect = onKeyboardLayoutSelected
+                                )
+                            }
+                            AttectGlassSubPicker.VIDEO_UPSCALER -> {
+                                AttectGlassVideoUpscalerPicker(
+                                    initialUpscaler = quickState.upscalerValue,
+                                    initialSharpness = quickState.sharpnessPercent,
+                                    initialDebanding = quickState.debandingEnabled,
+                                    initialFakeHdr = quickState.fakeHdrEnabled,
+                                    backdrop = panelBackdrop,
+                                    onCancel = { subPicker = AttectGlassSubPicker.NONE },
+                                    onConfirm = onVideoEffectsApplied
                                 )
                             }
                         }
@@ -696,6 +731,198 @@ private fun AttectGlassKeyboardLayoutPicker(
         nestedInGlass = true,
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+@Composable
+private fun AttectGlassVideoUpscalerPicker(
+    initialUpscaler: String,
+    initialSharpness: Int,
+    initialDebanding: Boolean,
+    initialFakeHdr: Boolean,
+    backdrop: Backdrop,
+    onCancel: () -> Unit,
+    onConfirm: (upscaler: String, sharpness: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val names = remember(context) { context.resources.getStringArray(R.array.video_upscaler_names) }
+    val values = remember(context) { context.resources.getStringArray(R.array.video_upscaler_values) }
+
+    var selectedUpscaler by remember(initialUpscaler) { mutableStateOf(initialUpscaler) }
+    var sharpness by remember(initialSharpness) { mutableStateOf(initialSharpness.coerceIn(0, 100)) }
+    var debanding by remember(initialDebanding) { mutableStateOf(initialDebanding) }
+    var fakeHdr by remember(initialFakeHdr) { mutableStateOf(initialFakeHdr) }
+
+    Text(
+        text = stringResource(R.string.title_video_upscaler),
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.onSurface
+    )
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+    ) {
+        values.forEachIndexed { index, value ->
+            val name = names.getOrNull(index) ?: value
+            val selected = value == selectedUpscaler
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        else Color.White.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .clickable { selectedUpscaler = value }
+                    .padding(horizontal = 14.dp, vertical = 9.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .border(
+                            width = 1.5.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            shape = CircleShape
+                        )
+                ) {
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = stringResource(R.string.title_video_sharpness),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "$sharpness%",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = sharpness.toFloat(),
+            onValueChange = { sharpness = it.toInt().coerceIn(0, 100) },
+            valueRange = 0f..100f,
+            steps = 19,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        val toggles = listOf(
+            Triple(stringResource(R.string.title_video_debanding), debanding) { debanding = !debanding },
+            Triple(stringResource(R.string.title_video_fake_hdr), fakeHdr) { fakeHdr = !fakeHdr }
+        )
+        toggles.forEach { (label, checked, onToggle) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        else Color.White.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (checked) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .border(
+                            width = 1.5.dp,
+                            color = if (checked) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            shape = RoundedCornerShape(6.dp)
+                        )
+                ) {
+                    if (checked) {
+                        Text(
+                            text = "✓",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        GlassActionButton(
+            text = stringResource(android.R.string.cancel),
+            onClick = onCancel,
+            backdrop = backdrop,
+            nestedInGlass = true,
+            modifier = Modifier.weight(1f)
+        )
+        GlassActionButton(
+            text = stringResource(android.R.string.ok),
+            onClick = { onConfirm(selectedUpscaler, sharpness, debanding, fakeHdr) },
+            primary = true,
+            backdrop = backdrop,
+            nestedInGlass = true,
+            modifier = Modifier.weight(1f)
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

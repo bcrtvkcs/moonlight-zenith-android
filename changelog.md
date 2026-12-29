@@ -4,6 +4,22 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.9.0-zenith] - 2026-12-29
+
+### 🖼️ Phase 5: 100% Native Android Vulkan 1.1 Video Upscaling & Post-Processing Pipeline
+- **Feat (Standalone Native Vulkan 1.1 Presenter — `libzenith_video.so`):**
+  - Built an isolated C++17 Vulkan 1.1 presenter (`app/src/main/jni/zenith-video/`) using dynamic `dlopen("libvulkan.so")` + `dlopen("libandroid.so")` (`AHardwareBuffer` APIs), importing decoded `MediaCodec` frames zero-copy via `ImageReader(PRIVATE, USAGE_GPU_SAMPLED_IMAGE)` → `VK_ANDROID_external_memory_android_hardware_buffer` + immutable `VkSamplerYcbcrConversion`.
+  - Ported pure FP16 SPIR-V shaders with zero Wine/Proton/DLL dependencies: **Snapdragon GSR 1.0 (Fast & HQ)**, **AMD FSR 1.0 (EASU + RCAS)**, **NVIDIA Image Scaling (NIS Luma + NIS3)**, **FidelityFX CAS**, **Anti-Banding (Debanding)**, and **SDR Dynamic Contrast (Fake-HDR)**.
+  - Preserved strict **zero-regression fast path**: when Upscaler & Post-Processing are OFF (default), on HDR10 streams (automatic 8-bit pipeline bypass with toast), or on devices below Android 10 (API 29), neither `VulkanVideoBridge` nor `libzenith_video.so` is instantiated/loaded and `MediaCodec → SurfaceView` hardware overlay runs untouched.
+- **Feat (Settings, Attect Live Menu, Perf Overlay & Diagnostics):**
+  - Added **Vulkan video upscaler**, **Upscaler sharpness**, **Anti-banding (Debanding)**, and **SDR dynamic contrast (Fake-HDR)** under Basic Settings with full Material 3, Liquid Glass, and EN/TR parity (auto-hidden below API 29).
+  - Added live **Upscaler / Sharpness / Debanding / Fake-HDR** quick controls in both the Material 3 Attect overflow menu and the Liquid Glass Attect overlay for instant mid-stream switching without reconnecting.
+  - Added active Vulkan pipeline badge + per-frame GPU pass time (`ms`) to the Performance Overlay when active, and added `Vulkan 1.1 Video Presenter (AHB+YCbCr)` probe + GPU name to **Codec & decoder diagnostics**.
+- **Tests:**
+  - Added `VulkanVideoConfigTest` JVM unit tests covering upscaler mode round-tripping, sharpness clamping, zero-copy default bypass, HDR10 & API < 29 automatic bypass, and active pipeline badge formatting.
+
+---
+
 ## [v3.8.0-zenith] - 2026-12-29
 
 ### ⚡ Phase 4: Aggressive Frame Pacing (EWMA/Warp & RAW), Snappy Input & Experimental Async MediaCodec

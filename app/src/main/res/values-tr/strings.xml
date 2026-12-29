@@ -422,4 +422,23 @@
     <string name="summary_checkbox_snappy_input">Daha hızlı tepki için dokunmatik geçmiş birleştirmesini azaltır, dokunmatik tıklama gecikmesini kısaltır ve giriş önceliğini yükseltir</string>
     <string name="title_async_video_decoder">Deneysel asenkron video çözücü</string>
     <string name="summary_async_video_decoder">Sorgulama döngüsü yerine olay tabanlı MediaCodec.Callback kullanır (çökme olursa otomatik senkron moda döner)</string>
+    <string name="title_video_upscaler">Vulkan video ölçekleyici</string>
+    <string name="summary_video_upscaler">Yerel Android Vulkan 1.1 FP16 uzamsal ölçekleme ve keskinleştirme (Android 10+, SDR; Kapalı iken sıfır kopyalı doğrudan çıkış korunur)</string>
+    <string name="video_upscaler_none">Kapalı (Doğrudan Sıfır Kopya)</string>
+    <string name="video_upscaler_sgsr">Snapdragon GSR 1.0 (Hızlı)</string>
+    <string name="video_upscaler_sgsr_hq">Snapdragon GSR 1.0 HQ</string>
+    <string name="video_upscaler_fsr1">AMD FSR 1.0 (EASU + RCAS)</string>
+    <string name="video_upscaler_nis">NVIDIA Image Scaling (NIS)</string>
+    <string name="video_upscaler_cas">FidelityFX CAS (Keskinleştir)</string>
+    <string name="title_video_sharpness">Ölçekleyici keskinliği</string>
+    <string name="summary_video_sharpness">SGSR, FSR 1.0 RCAS, NIS ve CAS için kenar keskinleştirme gücü</string>
+    <string name="suffix_video_sharpness">%</string>
+    <string name="title_video_debanding">Bantlanma önleyici (Debanding)</string>
+    <string name="summary_video_debanding">Vulkan son işlemesi ile karanlık gökyüzü ve gölgelerdeki 8-bit sıkıştırma bantlanmasını yumuşatır</string>
+    <string name="title_video_fake_hdr">SDR dinamik kontrast (Fake-HDR)</string>
+    <string name="summary_video_fake_hdr">SDR yayınlarda gerçek zamanlı yerel ton iyileştirmesi uygular (HDR10 etkinken otomatik atlanır)</string>
+    <string name="perf_overlay_vulkan_pipeline">Vulkan: %1$s (%.2f ms)</string>
+    <string name="vulkan_upscaler_hdr_bypass_toast">HDR10 etkin: 8-bit Vulkan ölçekleme/efektleri otomatik atlandı</string>
+    <string name="vulkan_upscaler_fallback_toast">Vulkan 1.1 AHB sunucusu desteklenmiyor: doğrudan video çıkışına dönüldü</string>
+    <string name="vulkan_upscaler_next_stream_toast">Vulkan ölçekleyici kaydedildi (sonraki yayında etkinleşir)</string>
 </resources>

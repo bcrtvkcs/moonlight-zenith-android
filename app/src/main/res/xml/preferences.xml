@@ -52,6 +52,33 @@
             android:title="@string/title_enable_hdr"
             android:summary="@string/summary_enable_hdr"
             android:defaultValue="false" />
+        <com.limelight.preferences.M3ListPreference
+            android:key="list_video_upscaler"
+            android:title="@string/title_video_upscaler"
+            android:summary="@string/summary_video_upscaler"
+            android:entries="@array/video_upscaler_names"
+            android:entryValues="@array/video_upscaler_values"
+            android:defaultValue="none" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_video_sharpness"
+            android:dialogMessage="@string/summary_video_sharpness"
+            seekbar:min="0"
+            seekbar:step="5"
+            android:max="100"
+            android:defaultValue="50"
+            android:summary="@string/summary_video_sharpness"
+            android:text="@string/suffix_video_sharpness"
+            android:title="@string/title_video_sharpness" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_video_debanding"
+            android:title="@string/title_video_debanding"
+            android:summary="@string/summary_video_debanding"
+            android:defaultValue="false" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_video_fake_hdr"
+            android:title="@string/title_video_fake_hdr"
+            android:summary="@string/summary_video_fake_hdr"
+            android:defaultValue="false" />
         <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_enable_sops"
             android:title="@string/title_checkbox_enable_sops"

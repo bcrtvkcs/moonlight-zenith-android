@@ -481,6 +481,30 @@
                             android:ellipsize="end"
                             android:textColor="?attr/colorOnSecondaryContainer" />
                     </RelativeLayout>
+
+                    <RelativeLayout
+                        android:id="@+id/quickVideoUpscalerMenu"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/game_overflow_menu_height"
+                        android:layout_weight="1.2"
+                        android:layout_margin="3dp"
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <TextView
+                            android:id="@+id/quickVideoUpscalerText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_centerInParent="true"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="@string/quick_video_upscaler"
+                            android:textSize="11sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:textColor="?attr/colorOnSurface" />
+                    </RelativeLayout>
                 </LinearLayout>
 
                 <!-- Row 4: NVIDIA Overlay Shortcuts -->

@@ -28,7 +28,12 @@ abstract class GameAttectActivity : Activity() {
         val hostAudioEnabled: Boolean = false,
         val audioOutputShortLabel: String = "",
         val keyboardLayoutValue: String = "auto",
-        val keyboardLayoutShortLabel: String = ""
+        val keyboardLayoutShortLabel: String = "",
+        val upscalerValue: String = "none",
+        val upscalerShortLabel: String = "",
+        val sharpnessPercent: Int = 50,
+        val debandingEnabled: Boolean = false,
+        val fakeHdrEnabled: Boolean = false
     )
 
     private val myCoroutineContext = newSingleThreadContext("GameAttectActivityCoroutineContext")
@@ -49,6 +54,8 @@ abstract class GameAttectActivity : Activity() {
     var onToggleRemoteMouseRequested: (() -> Unit)? = null
     var onKeyboardLayoutDialogRequested: (() -> Unit)? = null
     var onKeyboardLayoutSelected: ((layoutValue: String) -> Unit)? = null
+    var onVideoUpscalerDialogRequested: (() -> Unit)? = null
+    var onVideoEffectsApplied: ((upscalerValue: String, sharpnessPercent: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit)? = null
     var onQuickSettingsStateChanged: ((QuickSettingsState) -> Unit)? = null
 
     var quickSettingsState: QuickSettingsState = QuickSettingsState()
@@ -85,6 +92,8 @@ abstract class GameAttectActivity : Activity() {
     private lateinit var quickRemoteMouseText: TextView
     private lateinit var quickKeyboardLayoutMenu: RelativeLayout
     private lateinit var quickKeyboardLayoutText: TextView
+    private lateinit var quickVideoUpscalerMenu: RelativeLayout
+    private lateinit var quickVideoUpscalerText: TextView
 
     private lateinit var virtualKeyNvidiaOverflow: RelativeLayout
     private lateinit var virtualKeyNvidiaScreenshot: RelativeLayout
@@ -137,6 +146,18 @@ abstract class GameAttectActivity : Activity() {
             if (s.remoteDesktopMouseEnabled) R.drawable.m3_overflow_primary_chip_bg else R.drawable.m3_overflow_chip_bg
         )
         quickRemoteMouseText.setTypeface(null, if (s.remoteDesktopMouseEnabled) Typeface.BOLD else Typeface.NORMAL)
+
+        val upscalerBase = getString(R.string.quick_video_upscaler)
+        quickVideoUpscalerText.text = if (s.upscalerShortLabel.isNotEmpty()) {
+            "$upscalerBase: ${s.upscalerShortLabel}"
+        } else {
+            upscalerBase
+        }
+        val videoFxActive = s.upscalerValue != "none" || s.debandingEnabled || s.fakeHdrEnabled
+        quickVideoUpscalerMenu.setBackgroundResource(
+            if (videoFxActive) R.drawable.m3_overflow_primary_chip_bg else R.drawable.m3_overflow_chip_bg
+        )
+        quickVideoUpscalerText.setTypeface(null, if (videoFxActive) Typeface.BOLD else Typeface.NORMAL)
     }
 
     fun applyAttectLiquidGlassStyle(surfaceOpacityPercent: Int = 24, highlightIntensityPercent: Int = 78) {
@@ -195,6 +216,7 @@ abstract class GameAttectActivity : Activity() {
             ACTION_TOGGLE_SMART_KEYBOARD -> onToggleSmartKeyboardRequested?.invoke()
             ACTION_TOGGLE_REMOTE_MOUSE -> onToggleRemoteMouseRequested?.invoke()
             ACTION_KEYBOARD_LAYOUT -> onKeyboardLayoutDialogRequested?.invoke()
+            ACTION_VIDEO_UPSCALER -> onVideoUpscalerDialogRequested?.invoke()
             ACTION_NVIDIA_OVERFLOW -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_Z)
             ACTION_NVIDIA_SCREENSHOT -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_F1)
             ACTION_NVIDIA_PHOTO_MODE -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_F2)
@@ -256,6 +278,8 @@ abstract class GameAttectActivity : Activity() {
         quickRemoteMouseText = appendView.findViewById(R.id.quickRemoteMouseText)
         quickKeyboardLayoutMenu = appendView.findViewById(R.id.quickKeyboardLayoutMenu)
         quickKeyboardLayoutText = appendView.findViewById(R.id.quickKeyboardLayoutText)
+        quickVideoUpscalerMenu = appendView.findViewById(R.id.quickVideoUpscalerMenu)
+        quickVideoUpscalerText = appendView.findViewById(R.id.quickVideoUpscalerText)
 
         virtualKeyNvidiaOverflow = appendView.findViewById(R.id.virtualKeyNvidiaOverflow)
         virtualKeyNvidiaScreenshot = appendView.findViewById(R.id.virtualKeyNvidiaScreenshot)
@@ -372,6 +396,10 @@ abstract class GameAttectActivity : Activity() {
         quickKeyboardLayoutMenu.setOnClickListener {
             toggleOverflowMenu()
             performAttectAction(ACTION_KEYBOARD_LAYOUT)
+        }
+        quickVideoUpscalerMenu.setOnClickListener {
+            toggleOverflowMenu()
+            performAttectAction(ACTION_VIDEO_UPSCALER)
         }
 
         virtualKeyNvidiaOverflow.setOnClickListener {
@@ -525,5 +553,6 @@ abstract class GameAttectActivity : Activity() {
         const val ACTION_NVIDIA_GAME_FILTER = 27
         const val ACTION_NVIDIA_INSTANT_REPLAY = 28
         const val ACTION_NVIDIA_RECORD = 29
+        const val ACTION_VIDEO_UPSCALER = 30
     }
 }

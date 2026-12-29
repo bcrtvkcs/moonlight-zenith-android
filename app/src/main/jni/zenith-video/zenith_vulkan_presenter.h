@@ -1,0 +1,225 @@
+#ifndef ZENITH_VULKAN_PRESENTER_H
+#define ZENITH_VULKAN_PRESENTER_H
+
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "vk_loader.h"
+
+namespace zenith {
+
+enum UpscalerMode : int32_t {
+    UP_NONE = 0,
+    UP_SGSR = 1,
+    UP_SGSR_HQ = 2,
+    UP_FSR1 = 3,
+    UP_NIS = 4,
+    UP_CAS = 5
+};
+
+struct PostProcessConfig {
+    int32_t upscalerMode = UP_NONE;
+    float sharpness01 = 0.5f;   // [0..1]
+    bool debanding = false;
+    bool fakeHdr = false;
+    bool stretchVideo = false;
+    float brightness = 0.0f;    // [-1..1], neutral 0
+    float contrast = 0.0f;      // [-0.5..1], neutral 0 (shader uses clamp(contrast+1, 0.5, 2))
+    float gamma = 1.0f;         // [0.1..5], neutral 1
+    float saturation = 1.0f;    // [0..2], neutral 1
+
+    bool isColorGradeActive() const {
+        return brightness < -0.005f || brightness > 0.005f ||
+               contrast < -0.005f || contrast > 0.005f ||
+               gamma < 0.995f || gamma > 1.005f ||
+               saturation < 0.995f || saturation > 1.005f;
+    }
+};
+
+/**
+ * Pure native Android Vulkan 1.1 video presenter for Moonlight Zenith.
+ *
+ * Imports MediaCodec ImageReader AHardwareBuffers directly via
+ * VK_ANDROID_external_memory_android_hardware_buffer + VK_KHR_sampler_ycbcr_conversion
+ * (zero CPU copies, zero OpenGL/EGL), then runs Bannerlator FP16 SPIR-V spatial upscalers
+ * (SGSR 1.0 Std/HQ, FSR 1.0 EASU+RCAS, NIS FP16, CAS), optional Color/Fake-HDR, and
+ * terminal Debanding before presenting onto the Android SurfaceView swapchain.
+ */
+class ZenithVulkanPresenter {
+public:
+    ZenithVulkanPresenter(ANativeWindow* window, int32_t surfaceW, int32_t surfaceH,
+                          int32_t videoW, int32_t videoH);
+    ~ZenithVulkanPresenter();
+
+    bool initialize();
+    void onSurfaceResized(int32_t surfaceW, int32_t surfaceH);
+    void setConfig(const PostProcessConfig& cfg);
+    bool renderFrame(AHardwareBuffer* ahb, int32_t srcW, int32_t srcH);
+
+    float getLastFrameGpuMs() const;
+    std::string getDeviceName() const;
+
+    static bool probeSupport(std::string* outGpuName = nullptr);
+
+private:
+    static constexpr uint32_t kMaxFramesInFlight = 2;
+
+    struct RenderTarget {
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkFramebuffer framebuffer = VK_NULL_HANDLE;
+        VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+        uint32_t width = 0;
+        uint32_t height = 0;
+    };
+
+    struct ImportedAhb {
+        AHardwareBuffer* ahbRef = nullptr;
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+        bool isYcbcr = false;
+        uint32_t width = 0;
+        uint32_t height = 0;
+    };
+
+    struct FrameSlot {
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        VkSemaphore imageAvailable = VK_NULL_HANDLE;
+        VkSemaphore renderFinished = VK_NULL_HANDLE;
+        VkFence inFlight = VK_NULL_HANDLE;
+        ImportedAhb imported;
+    };
+
+    struct PipelinePair {
+        VkPipeline offscreen = VK_NULL_HANDLE;
+        VkPipeline swapchain = VK_NULL_HANDLE;
+    };
+
+    bool createInstanceAndSurface();
+    bool pickPhysicalDeviceAndCreateLogicalDevice();
+    bool createSwapchain();
+    void destroySwapchain();
+    bool createRenderPasses();
+    bool createDescriptorsAndSamplers();
+    bool createNisCoefficientBuffer();
+    bool createPipelines();
+    void destroyPipelines();
+    bool createFrameSlots();
+
+    bool ensureTarget(RenderTarget& target, uint32_t width, uint32_t height);
+    void destroyTarget(RenderTarget& target);
+
+    bool ensureYcbcrPipeline(const VkAndroidHardwareBufferFormatPropertiesANDROID& fmtProps);
+    void destroyYcbcrResources();
+
+    bool importAhb(AHardwareBuffer* ahb, ImportedAhb& out);
+    void destroyImportedAhb(ImportedAhb& imp);
+
+    VkShaderModule createShaderModule(const uint32_t* code, size_t sizeBytes);
+    VkPipeline createGraphicsPipeline(VkPipelineLayout layout, VkRenderPass renderPass,
+                                      VkShaderModule fragModule);
+    uint32_t findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags required) const;
+
+    void computeFitRect(uint32_t srcW, uint32_t srcH, uint32_t dstW, uint32_t dstH,
+                        bool stretch, int32_t& outX, int32_t& outY,
+                        int32_t& outW, int32_t& outH) const;
+
+    void recordQuadPass(VkCommandBuffer cmd, VkRenderPass rp, VkFramebuffer fb,
+                        uint32_t fbW, uint32_t fbH, VkPipeline pipeline,
+                        VkPipelineLayout layout, VkDescriptorSet ds0, VkDescriptorSet ds1,
+                        const void* pushData, uint32_t pushSize, bool clearBlack);
+
+    void cleanup();
+
+    ANativeWindow* window_ = nullptr;
+    int32_t surfaceW_ = 0;
+    int32_t surfaceH_ = 0;
+    int32_t videoW_ = 0;
+    int32_t videoH_ = 0;
+
+    VkApi vk_;
+    AhbApi ahbApi_;
+    bool initialized_ = false;
+    bool hasForeignQueueExt_ = false;
+    bool pendingRecreate_ = false;
+    std::string gpuName_;
+
+    std::mutex mutex_;
+    PostProcessConfig config_;
+
+    VkInstance instance_ = VK_NULL_HANDLE;
+    VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+    VkPhysicalDevice physDevice_ = VK_NULL_HANDLE;
+    VkPhysicalDeviceMemoryProperties memProps_{};
+    uint32_t graphicsQueueFamily_ = 0;
+    VkDevice device_ = VK_NULL_HANDLE;
+    VkQueue queue_ = VK_NULL_HANDLE;
+
+    VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
+    VkFormat swapchainFormat_ = VK_FORMAT_R8G8B8A8_UNORM;
+    VkExtent2D swapchainExtent_{0, 0};
+    std::vector<VkImage> swapchainImages_;
+    std::vector<VkImageView> swapchainViews_;
+    std::vector<VkFramebuffer> swapchainFramebuffers_;
+
+    VkRenderPass offscreenRenderPass_ = VK_NULL_HANDLE;
+    VkRenderPass swapchainRenderPass_ = VK_NULL_HANDLE;
+
+    VkSampler linearSampler_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout stdDsLayout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout nisUboDsLayout_ = VK_NULL_HANDLE;
+    VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
+    VkPipelineLayout stdPipelineLayout_ = VK_NULL_HANDLE;
+    VkPipelineLayout nisPipelineLayout_ = VK_NULL_HANDLE;
+
+    // NIS coefficient UBO (set 1, binding 0)
+    VkBuffer nisCoefBuffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory nisCoefMemory_ = VK_NULL_HANDLE;
+    VkDescriptorSet nisCoefDs_ = VK_NULL_HANDLE;
+
+    // Cached YCbCr conversion for opaque MediaCodec AHardwareBuffers
+    uint64_t cachedExternalFormat_ = 0;
+    VkSamplerYcbcrConversion ycbcrConversion_ = VK_NULL_HANDLE;
+    VkSampler ycbcrSampler_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout ycbcrDsLayout_ = VK_NULL_HANDLE;
+    VkPipelineLayout ycbcrPipelineLayout_ = VK_NULL_HANDLE;
+    PipelinePair ycbcrBlitPipeline_{};
+
+    // Shader modules & graphics pipelines
+    VkShaderModule vertModule_ = VK_NULL_HANDLE;
+    VkShaderModule windowFragModule_ = VK_NULL_HANDLE;
+    PipelinePair blitPipeline_{};
+    PipelinePair sgsrPipeline_{};
+    PipelinePair sgsrHqPipeline_{};
+    VkPipeline fsrEasuOffscreenPipeline_ = VK_NULL_HANDLE;
+    PipelinePair fsrRcasPipeline_{};
+    VkPipeline nisLumaOffscreenPipeline_ = VK_NULL_HANDLE;
+    PipelinePair nis3Pipeline_{};
+    PipelinePair casPipeline_{};
+    PipelinePair colorPipeline_{};
+    PipelinePair hdrPipeline_{};
+    PipelinePair debandPipeline_{};
+
+    // Offscreen GPU targets
+    RenderTarget srcTarget_;      // videoW x videoH (clean R8G8B8A8_UNORM after YCbCr ingest)
+    RenderTarget nisLumaTarget_;  // videoW x videoH (RGB + luma in A for NIS3)
+    RenderTarget midTarget_;      // outW x outH (FSR1 EASU intermediate)
+    RenderTarget fxA_;            // swapW x swapH (post-effect ping-pong A)
+    RenderTarget fxB_;            // swapW x swapH (post-effect ping-pong B)
+
+    VkCommandPool commandPool_ = VK_NULL_HANDLE;
+    FrameSlot frames_[kMaxFramesInFlight]{};
+    uint32_t currentFrame_ = 0;
+
+    std::atomic<float> lastFrameGpuMs_{0.0f};
+};
+
+} // namespace zenith
+
+#endif // ZENITH_VULKAN_PRESENTER_H

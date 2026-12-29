@@ -282,4 +282,21 @@
         <item>play_pause</item>
         <item>none</item>
     </string-array>
+
+    <string-array name="video_upscaler_names">
+        <item>@string/video_upscaler_none</item>
+        <item>@string/video_upscaler_sgsr</item>
+        <item>@string/video_upscaler_sgsr_hq</item>
+        <item>@string/video_upscaler_fsr1</item>
+        <item>@string/video_upscaler_nis</item>
+        <item>@string/video_upscaler_cas</item>
+    </string-array>
+    <string-array name="video_upscaler_values" translatable="false">
+        <item>none</item>
+        <item>sgsr</item>
+        <item>sgsr_hq</item>
+        <item>fsr1</item>
+        <item>nis</item>
+        <item>cas</item>
+    </string-array>
 </resources>

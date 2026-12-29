@@ -32,6 +32,7 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.util.Range;
 import android.view.Choreographer;
+import android.view.Surface;
 import android.view.SurfaceHolder;
 
 public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements Choreographer.FrameCallback {
@@ -65,7 +66,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private boolean refFrameInvalidationActive;
     protected int initialWidth, initialHeight;
     protected int videoFormat;
+    public interface VulkanStatusProvider {
+        String getActivePipelineBadge();
+        float getLastFrameGpuMs();
+    }
+
     protected SurfaceHolder renderTarget;
+    protected Surface outputSurfaceOverride;
+    private volatile VulkanStatusProvider vulkanStatusProvider;
     protected volatile boolean stopping;
     protected CrashListener crashListener;
     protected boolean reportedCrash;
@@ -294,6 +302,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     public void setRenderTarget(SurfaceHolder renderTarget) {
         this.renderTarget = renderTarget;
+    }
+
+    public void setOutputSurfaceOverride(Surface surface) {
+        this.outputSurfaceOverride = surface;
+    }
+
+    public void setVulkanStatusProvider(VulkanStatusProvider provider) {
+        this.vulkanStatusProvider = provider;
     }
 
     public MediaCodecDecoderRenderer(Activity activity, PreferenceConfiguration prefs,
@@ -554,7 +570,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         LimeLog.info("Configuring with format: "+format);
 
         onBeforeConfigureDecoder(videoDecoder);
-        videoDecoder.configure(format, renderTarget.getSurface(), null, 0);
+        Surface targetSurface = (outputSurfaceOverride != null) ? outputSurfaceOverride : renderTarget.getSurface();
+        videoDecoder.configure(format, targetSurface, null, 0);
 
         configuredFormat = format;
 
@@ -1741,11 +1758,16 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 int rttMs = (int) (rttInfo >> 32);
                 int rttVarMs = (int) rttInfo;
                 StringBuilder sb = new StringBuilder();
+                VulkanStatusProvider vkProvider = vulkanStatusProvider;
                 if (PreferenceConfiguration.PERF_OVERLAY_STYLE_COMPACT.equals(prefs.perfOverlayStyle)) {
                     sb.append(context.getString(R.string.perf_overlay_compact_line1,
                             initialWidth + "x" + initialHeight, fps.renderedFps, fps.onePercentLowFps)).append('\n');
                     sb.append(context.getString(R.string.perf_overlay_compact_line2,
                             rttMs, rttVarMs, decodeTimeMs, displayedFrameAgeMs, netDropPct));
+                    if (vkProvider != null) {
+                        sb.append('\n').append(context.getString(R.string.perf_overlay_vulkan_pipeline,
+                                vkProvider.getActivePipelineBadge(), vkProvider.getLastFrameGpuMs()));
+                    }
                 } else {
                     sb.append(context.getString(R.string.perf_overlay_streamdetails, initialWidth + "x" + initialHeight, fps.totalFps)).append('\n');
                     sb.append(context.getString(R.string.perf_overlay_decoder, decoder)).append('\n');
@@ -1762,6 +1784,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     }
                     sb.append(context.getString(R.string.perf_overlay_dectime, decodeTimeMs)).append('\n');
                     sb.append(context.getString(R.string.perf_overlay_frame_age, displayedFrameAgeMs));
+                    if (vkProvider != null) {
+                        sb.append('\n').append(context.getString(R.string.perf_overlay_vulkan_pipeline,
+                                vkProvider.getActivePipelineBadge(), vkProvider.getLastFrameGpuMs()));
+                    }
                 }
                 perfListener.onPerfUpdate(sb.toString());
             }

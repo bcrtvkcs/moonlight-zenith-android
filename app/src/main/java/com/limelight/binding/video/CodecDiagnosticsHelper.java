@@ -55,7 +55,18 @@ public final class CodecDiagnosticsHelper {
                 .append(oboeReady ? "Available" : "Unavailable")
                 .append(" | AAudio MMAP: ")
                 .append(oboeReady && OboeAudioRenderer.isMMapSupported() ? "Supported" : "Unavailable")
-                .append("\n\n");
+                .append('\n');
+        boolean vkSupported = Build.VERSION.SDK_INT >= VulkanVideoConfig.MIN_API_LEVEL
+                && VulkanVideoBridge.isSupported();
+        sb.append("Vulkan 1.1 Video Presenter (AHB+YCbCr): ")
+                .append(vkSupported ? "Supported" : "Unavailable");
+        if (vkSupported) {
+            String vkGpu = VulkanVideoBridge.probeGpuName();
+            if (vkGpu != null && !vkGpu.isEmpty()) {
+                sb.append(" (").append(vkGpu).append(')');
+            }
+        }
+        sb.append("\n\n");
 
         appendCodecSection(sb, "H.264 / AVC", "video/avc", MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
         sb.append('\n');

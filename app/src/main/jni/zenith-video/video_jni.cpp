@@ -1,0 +1,126 @@
+#include <jni.h>
+#include <android/native_window_jni.h>
+
+#include <string>
+
+#include "zenith_vulkan_presenter.h"
+
+using zenith::AhbApi;
+using zenith::PostProcessConfig;
+using zenith::ZenithVulkanPresenter;
+
+namespace {
+
+ZenithVulkanPresenter* fromHandle(jlong handle) {
+    return reinterpret_cast<ZenithVulkanPresenter*>(handle);
+}
+
+AhbApi& sharedAhbApi() {
+    static AhbApi api;
+    api.load();
+    return api;
+}
+
+} // namespace
+
+extern "C" {
+
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_binding_video_VulkanVideoBridge_nativeIsSupported(
+        JNIEnv* /* env */, jclass /* clazz */) {
+    return ZenithVulkanPresenter::probeSupport(nullptr) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_limelight_binding_video_VulkanVideoBridge_nativeProbeGpuName(
+        JNIEnv* env, jclass /* clazz */) {
+    std::string name;
+    if (!ZenithVulkanPresenter::probeSupport(&name) || name.empty()) {
+        return nullptr;
+    }
+    return env->NewStringUTF(name.c_str());
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_limelight_binding_video_VulkanVideoBridge_nativeCreate(
+        JNIEnv* env, jclass /* clazz */,
+        jobject surface, jint surfaceW, jint surfaceH, jint videoW, jint videoH) {
+    if (!surface) {
+        return 0;
+    }
+    ANativeWindow* win = ANativeWindow_fromSurface(env, surface);
+    if (!win) {
+        return 0;
+    }
+    auto* presenter = new ZenithVulkanPresenter(win, surfaceW, surfaceH, videoW, videoH);
+    if (!presenter->initialize()) {
+        delete presenter;
+        return 0;
+    }
+    return reinterpret_cast<jlong>(presenter);
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_VulkanVideoBridge_nativeResize(
+        JNIEnv* /* env */, jclass /* clazz */, jlong handle, jint surfaceW, jint surfaceH) {
+    if (auto* p = fromHandle(handle)) {
+        p->onSurfaceResized(surfaceW, surfaceH);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_VulkanVideoBridge_nativeSetConfig(
+        JNIEnv* /* env */, jclass /* clazz */, jlong handle,
+        jint upscalerMode, jfloat sharpness01,
+        jboolean debanding, jboolean fakeHdr, jboolean stretchVideo,
+        jfloat brightness, jfloat contrast, jfloat gamma, jfloat saturation) {
+    auto* p = fromHandle(handle);
+    if (!p) {
+        return;
+    }
+    PostProcessConfig cfg;
+    cfg.upscalerMode = upscalerMode;
+    cfg.sharpness01 = sharpness01;
+    cfg.debanding = (debanding == JNI_TRUE);
+    cfg.fakeHdr = (fakeHdr == JNI_TRUE);
+    cfg.stretchVideo = (stretchVideo == JNI_TRUE);
+    cfg.brightness = brightness;
+    cfg.contrast = contrast;
+    cfg.gamma = gamma;
+    cfg.saturation = saturation;
+    p->setConfig(cfg);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_binding_video_VulkanVideoBridge_nativeRenderFrame(
+        JNIEnv* env, jclass /* clazz */, jlong handle,
+        jobject hardwareBuffer, jint srcW, jint srcH) {
+    auto* p = fromHandle(handle);
+    if (!p || !hardwareBuffer) {
+        return JNI_FALSE;
+    }
+    auto& ahbApi = sharedAhbApi();
+    if (!ahbApi.fromHardwareBuffer) {
+        return JNI_FALSE;
+    }
+    AHardwareBuffer* ahb = ahbApi.fromHardwareBuffer(env, hardwareBuffer);
+    if (!ahb) {
+        return JNI_FALSE;
+    }
+    return p->renderFrame(ahb, srcW, srcH) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jfloat JNICALL
+Java_com_limelight_binding_video_VulkanVideoBridge_nativeGetLastFrameGpuMs(
+        JNIEnv* /* env */, jclass /* clazz */, jlong handle) {
+    auto* p = fromHandle(handle);
+    return p ? p->getLastFrameGpuMs() : 0.0f;
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_VulkanVideoBridge_nativeDestroy(
+        JNIEnv* /* env */, jclass /* clazz */, jlong handle) {
+    delete fromHandle(handle);
+}
+
+} // extern "C"

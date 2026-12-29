@@ -22,6 +22,8 @@ import com.limelight.binding.video.CrashListener;
 import com.limelight.binding.video.MediaCodecDecoderRenderer;
 import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.binding.video.PerfOverlayListener;
+import com.limelight.binding.video.VulkanVideoBridge;
+import com.limelight.binding.video.VulkanVideoConfig;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.NvConnectionListener;
 import com.limelight.nvstream.StreamConfiguration;
@@ -92,7 +94,13 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -248,6 +256,8 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     private AttectGlassMenuHost attectGlassMenuHost;
 
     private MediaCodecDecoderRenderer decoderRenderer;
+    private VulkanVideoBridge vulkanVideoBridge;
+    private boolean willStreamHdr = false;
     private boolean reportedCrash;
 
     private WifiManager.WifiLock highPerfWifiLock;
@@ -478,7 +488,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         MediaCodecHelper.initialize(this, glPrefs.glRenderer);
 
         // Check if the user has enabled HDR
-        boolean willStreamHdr = false;
+        this.willStreamHdr = false;
         if (prefConfig.enableHdr) {
             // Start our HDR checklist
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -771,6 +781,14 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         });
         setOnKeyboardLayoutSelected((layoutValue) -> {
             applyInStreamKeyboardLayout(layoutValue);
+            return Unit.INSTANCE;
+        });
+        setOnVideoUpscalerDialogRequested(() -> {
+            showInStreamVideoUpscalerDialog();
+            return Unit.INSTANCE;
+        });
+        setOnVideoEffectsApplied((upscalerValue, sharpnessPercent, debanding, fakeHdr) -> {
+            applyInStreamVideoEffects(upscalerValue, sharpnessPercent, debanding, fakeHdr);
             return Unit.INSTANCE;
         });
         syncAttectQuickSettingsState();
@@ -1364,10 +1382,13 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             }
         }
 
-        if (prefConfig.stretchVideo || aspectRatioMatch) {
+        boolean vulkanRequested = !willStreamHdr
+                && Build.VERSION.SDK_INT >= VulkanVideoConfig.MIN_API_LEVEL
+                && VulkanVideoConfig.isPipelineRequested(prefConfig);
+        if ((prefConfig.stretchVideo || aspectRatioMatch) && !vulkanRequested) {
             // Set the surface to the size of the video
             streamView.getHolder().setFixedSize(prefConfig.width, prefConfig.height);
-        } else {
+        } else if (!prefConfig.stretchVideo) {
             // Set the surface to scale based on the aspect ratio of the stream
             streamView.setDesiredAspectRatio((double) prefConfig.width / (double) prefConfig.height);
         }
@@ -1486,6 +1507,10 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         if (hostInputDispatcher != null) {
             hostInputDispatcher.shutdown();
             hostInputDispatcher = null;
+        }
+        if (vulkanVideoBridge != null) {
+            vulkanVideoBridge.release();
+            vulkanVideoBridge = null;
         }
         if (nativeTouchHandler != null) {
             nativeTouchHandler.removeCallbacksAndMessages(null);
@@ -2422,6 +2447,18 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             default: layoutShort = "Auto"; break;
         }
 
+        String upscalerVal = prefConfig.videoUpscaler != null
+                ? prefConfig.videoUpscaler
+                : PreferenceConfiguration.DEFAULT_VIDEO_UPSCALER;
+        String upscalerShort = VulkanVideoConfig.shortLabelForKey(upscalerVal);
+        if (PreferenceConfiguration.VIDEO_UPSCALER_NONE.equals(upscalerVal)) {
+            if (prefConfig.videoFakeHdr) {
+                upscalerShort = "HDR";
+            } else if (prefConfig.videoDebanding) {
+                upscalerShort = "Deband";
+            }
+        }
+
         updateQuickSettingsState(new QuickSettingsState(
                 prefConfig.smartKeyboard,
                 prefConfig.absoluteMouseMode,
@@ -2429,7 +2466,12 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 prefConfig.playHostAudio,
                 audioShort,
                 layoutVal,
-                layoutShort
+                layoutShort,
+                upscalerVal,
+                upscalerShort,
+                prefConfig.videoSharpness,
+                prefConfig.videoDebanding,
+                prefConfig.videoFakeHdr
         ));
     }
 
@@ -2529,6 +2571,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         if (decoderRenderer != null) {
             decoderRenderer.prepareForStop();
         }
+        if (vulkanVideoBridge != null) {
+            vulkanVideoBridge.stopPresentation();
+        }
 
         if (spinner == null) {
             spinner = SpinnerDialog.displayDialog(this,
@@ -2538,8 +2583,13 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         }
 
         final NvConnection oldConn = conn;
+        final VulkanVideoBridge oldBridge = vulkanVideoBridge;
+        vulkanVideoBridge = null;
         new Thread(() -> {
             oldConn.stop();
+            if (oldBridge != null) {
+                oldBridge.release();
+            }
             try {
                 // Brief grace period so Sunshine's rtsp_stream::session_count() reaches 0
                 Thread.sleep(150);
@@ -2594,6 +2644,125 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         if (streamView != null) {
             streamView.resetImeTextBuffer();
         }
+        syncAttectQuickSettingsState();
+    }
+
+    private void showInStreamVideoUpscalerDialog() {
+        if (Build.VERSION.SDK_INT < VulkanVideoConfig.MIN_API_LEVEL) {
+            Toast.makeText(this, R.string.vulkan_upscaler_fallback_toast, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String[] names = getResources().getStringArray(R.array.video_upscaler_names);
+        final String[] values = getResources().getStringArray(R.array.video_upscaler_values);
+        final String[] selectedUpscaler = new String[]{
+                prefConfig.videoUpscaler != null ? prefConfig.videoUpscaler : PreferenceConfiguration.DEFAULT_VIDEO_UPSCALER
+        };
+
+        float density = getResources().getDisplayMetrics().density;
+        int padH = (int) (20 * density + 0.5f);
+        int padV = (int) (10 * density + 0.5f);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(padH, padV, padH, padV);
+        scroll.addView(container);
+
+        RadioGroup radioGroup = new RadioGroup(this);
+        for (int i = 0; i < values.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(i < names.length ? names[i] : values[i]);
+            final String val = values[i];
+            if (val.equals(selectedUpscaler[0])) {
+                rb.setChecked(true);
+            }
+            rb.setOnCheckedChangeListener((btn, isChecked) -> {
+                if (isChecked) {
+                    selectedUpscaler[0] = val;
+                }
+            });
+            radioGroup.addView(rb);
+        }
+        container.addView(radioGroup);
+
+        final TextView sharpLabel = new TextView(this);
+        sharpLabel.setPadding(0, (int) (12 * density), 0, (int) (4 * density));
+        sharpLabel.setText(getString(R.string.title_video_sharpness) + ": " + prefConfig.videoSharpness + "%");
+        container.addView(sharpLabel);
+
+        final SeekBar sharpSeek = new SeekBar(this);
+        sharpSeek.setMax(100);
+        sharpSeek.setProgress(VulkanVideoConfig.clampSharpnessPercent(prefConfig.videoSharpness));
+        sharpSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                sharpLabel.setText(getString(R.string.title_video_sharpness) + ": " + progress + "%");
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+        container.addView(sharpSeek);
+
+        final CheckBox debandCheck = new CheckBox(this);
+        debandCheck.setText(R.string.title_video_debanding);
+        debandCheck.setChecked(prefConfig.videoDebanding);
+        container.addView(debandCheck);
+
+        final CheckBox fakeHdrCheck = new CheckBox(this);
+        fakeHdrCheck.setText(R.string.title_video_fake_hdr);
+        fakeHdrCheck.setChecked(prefConfig.videoFakeHdr);
+        container.addView(fakeHdrCheck);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.title_video_upscaler)
+                .setView(scroll)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> applyInStreamVideoEffects(
+                        selectedUpscaler[0],
+                        sharpSeek.getProgress(),
+                        debandCheck.isChecked(),
+                        fakeHdrCheck.isChecked()))
+                .show();
+    }
+
+    private void applyInStreamVideoEffects(String upscalerValue, int sharpnessPercent,
+                                           boolean debanding, boolean fakeHdr) {
+        if (upscalerValue == null) {
+            upscalerValue = PreferenceConfiguration.DEFAULT_VIDEO_UPSCALER;
+        }
+        int clampedSharpness = VulkanVideoConfig.clampSharpnessPercent(sharpnessPercent);
+        prefConfig.videoUpscaler = upscalerValue;
+        prefConfig.videoSharpness = clampedSharpness;
+        prefConfig.videoDebanding = debanding;
+        prefConfig.videoFakeHdr = fakeHdr;
+
+        PreferenceManager.getDefaultSharedPreferences(this)
+                .edit()
+                .putString(PreferenceConfiguration.VIDEO_UPSCALER_PREF_STRING, upscalerValue)
+                .putInt(PreferenceConfiguration.VIDEO_SHARPNESS_PREF_STRING, clampedSharpness)
+                .putBoolean(PreferenceConfiguration.VIDEO_DEBANDING_PREF_STRING, debanding)
+                .putBoolean(PreferenceConfiguration.VIDEO_FAKE_HDR_PREF_STRING, fakeHdr)
+                .apply();
+
+        VulkanVideoConfig vkCfg = VulkanVideoConfig.fromPreferences(prefConfig);
+        if (vulkanVideoBridge != null) {
+            vulkanVideoBridge.updateConfig(vkCfg);
+            Toast.makeText(this,
+                    getString(R.string.title_video_upscaler) + ": " + vkCfg.formatActivePipelineBadge(),
+                    Toast.LENGTH_SHORT).show();
+        } else if (willStreamHdr && vkCfg.isAnyEffectEnabled()) {
+            Toast.makeText(this, R.string.vulkan_upscaler_hdr_bypass_toast, Toast.LENGTH_LONG).show();
+        } else if (vkCfg.isAnyEffectEnabled()) {
+            Toast.makeText(this, R.string.vulkan_upscaler_next_stream_toast, Toast.LENGTH_LONG).show();
+        }
+
         syncAttectQuickSettingsState();
     }
 
@@ -3423,9 +3592,14 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             // thread to keep things smooth for the UI. Inside moonlight-common,
             // we prevent another thread from starting a connection before and
             // during the process of stopping this one.
+            final VulkanVideoBridge bridgeToRelease = vulkanVideoBridge;
+            vulkanVideoBridge = null;
             new Thread() {
                 public void run() {
                     conn.stop();
+                    if (bridgeToRelease != null) {
+                        bridgeToRelease.release();
+                    }
                 }
             }.start();
         }
@@ -3702,10 +3876,49 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             UiHelper.notifyStreamConnecting(Game.this);
 
             decoderRenderer.setRenderTarget(holder);
+
+            VulkanVideoConfig vkCfg = VulkanVideoConfig.fromPreferences(prefConfig);
+            if (vkCfg.isAnyEffectEnabled()) {
+                if (willStreamHdr) {
+                    LimeLog.info("Bypassing 8-bit Vulkan upscaler/post-processing for HDR10 stream");
+                    if (!prefConfig.disableWarnings) {
+                        Toast.makeText(Game.this, R.string.vulkan_upscaler_hdr_bypass_toast, Toast.LENGTH_LONG).show();
+                    }
+                } else if (Build.VERSION.SDK_INT >= VulkanVideoConfig.MIN_API_LEVEL && VulkanVideoBridge.isSupported()) {
+                    VulkanVideoBridge bridge = new VulkanVideoBridge(vkCfg);
+                    if (bridge.start(holder.getSurface(), width, height, prefConfig.width, prefConfig.height)) {
+                        vulkanVideoBridge = bridge;
+                        decoderRenderer.setOutputSurfaceOverride(bridge.getDecoderInputSurface());
+                        decoderRenderer.setVulkanStatusProvider(new MediaCodecDecoderRenderer.VulkanStatusProvider() {
+                            @Override
+                            public String getActivePipelineBadge() {
+                                VulkanVideoBridge active = vulkanVideoBridge;
+                                return active != null ? active.getCurrentConfig().formatActivePipelineBadge() : "Off";
+                            }
+
+                            @Override
+                            public float getLastFrameGpuMs() {
+                                VulkanVideoBridge active = vulkanVideoBridge;
+                                return active != null ? active.getLastFrameGpuMs() : 0.0f;
+                            }
+                        });
+                    } else {
+                        bridge.release();
+                        if (!prefConfig.disableWarnings) {
+                            Toast.makeText(Game.this, R.string.vulkan_upscaler_fallback_toast, Toast.LENGTH_LONG).show();
+                        }
+                    }
+                } else if (Build.VERSION.SDK_INT >= VulkanVideoConfig.MIN_API_LEVEL && !prefConfig.disableWarnings) {
+                    Toast.makeText(Game.this, R.string.vulkan_upscaler_fallback_toast, Toast.LENGTH_LONG).show();
+                }
+            }
+
             audioRenderer = new SwitchableAudioRenderer(
                     Game.this, prefConfig.enableAudioFx, prefConfig.playClientAudio, prefConfig.audioBackend);
             conn.start(audioRenderer,
                     decoderRenderer, Game.this);
+        } else if (vulkanVideoBridge != null) {
+            vulkanVideoBridge.onSurfaceResized(width, height);
         }
     }
 
@@ -3752,6 +3965,10 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     public void surfaceDestroyed(SurfaceHolder holder) {
         if (!surfaceCreated) {
             throw new IllegalStateException("Surface destroyed before creation!");
+        }
+
+        if (vulkanVideoBridge != null) {
+            vulkanVideoBridge.stopPresentation();
         }
 
         if (attemptedConnection && !reconnectingForHostAudio) {
