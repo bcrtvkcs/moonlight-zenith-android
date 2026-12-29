@@ -109,6 +109,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     private final Vector2d inputVector = new Vector2d();
 
+    private final Object contextLock = new Object();
     private final SparseArray<InputDeviceContext> inputDeviceContexts = new SparseArray<>();
     private final SparseArray<UsbDeviceContext> usbDeviceContexts = new SparseArray<>();
 
@@ -126,7 +127,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private final HandlerThread backgroundHandlerThread;
     private final Handler backgroundThreadHandler;
     private boolean hasGameController;
-    private boolean stopped = false;
+    private volatile boolean stopped = false;
+    private volatile int cachedDisplayRotation = Surface.ROTATION_0;
 
     private final PreferenceConfiguration prefConfig;
     private final MouseSpeedScaler gamepadMouseScaler = new MouseSpeedScaler();
@@ -137,10 +139,13 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         this.conn = conn;
         this.gestures = gestures;
         this.prefConfig = prefConfig;
-		
+        updateDisplayRotation();
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             this.deviceVibratorManager = (VibratorManager) activityContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-            this.deviceVibrator = (Vibrator) this.deviceVibratorManager.getDefaultVibrator();
+            this.deviceVibrator = this.deviceVibratorManager != null
+                    ? this.deviceVibratorManager.getDefaultVibrator()
+                    : null;
         }
         else {
             this.deviceVibratorManager = null;
@@ -270,28 +275,41 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         inputDeviceContexts.put(deviceId, newContext);
     }
 
+    public void updateDisplayRotation() {
+        try {
+            cachedDisplayRotation = UiHelper.getDisplay(activityContext).getRotation();
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void stop() {
-        if (stopped) {
-            return;
+        synchronized (contextLock) {
+            if (stopped) {
+                return;
+            }
+
+            // Stop new device contexts from being created or used
+            stopped = true;
+
+            // Unregister our input device callbacks
+            if (inputManager != null) {
+                inputManager.unregisterInputDeviceListener(this);
+            }
+
+            for (int i = 0; i < inputDeviceContexts.size(); i++) {
+                InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
+                deviceContext.destroy();
+            }
+
+            for (int i = 0; i < usbDeviceContexts.size(); i++) {
+                UsbDeviceContext deviceContext = usbDeviceContexts.valueAt(i);
+                deviceContext.destroy();
+            }
         }
 
-        // Stop new device contexts from being created or used
-        stopped = true;
-
-        // Unregister our input device callbacks
-        inputManager.unregisterInputDeviceListener(this);
-
-        for (int i = 0; i < inputDeviceContexts.size(); i++) {
-            InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
-            deviceContext.destroy();
+        if (deviceVibrator != null) {
+            deviceVibrator.cancel();
         }
-
-        for (int i = 0; i < usbDeviceContexts.size(); i++) {
-            UsbDeviceContext deviceContext = usbDeviceContexts.valueAt(i);
-            deviceContext.destroy();
-        }
-
-        deviceVibrator.cancel();
     }
 
     public void destroy() {
@@ -1054,20 +1072,13 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return context;
     }
 
-    private byte maxByMagnitude(byte a, byte b) {
-        int absA = Math.abs(a);
-        int absB = Math.abs(b);
-        if (absA > absB) {
-            return a;
-        }
-        else {
-            return b;
-        }
+    static byte maxUnsignedTrigger(byte a, byte b) {
+        return ((a & 0xFF) >= (b & 0xFF)) ? a : b;
     }
 
-    private short maxByMagnitude(short a, short b) {
-        int absA = Math.abs(a);
-        int absB = Math.abs(b);
+    static short maxByMagnitude(short a, short b) {
+        int absA = Math.abs((int) a);
+        int absB = Math.abs((int) b);
         if (absA > absB) {
             return a;
         }
@@ -1223,42 +1234,44 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // In order to properly handle controllers that are split into multiple devices,
         // we must aggregate all controllers with the same controller number into a single
         // device before we send it.
-        for (int i = 0; i < inputDeviceContexts.size(); i++) {
-            GenericControllerContext context = inputDeviceContexts.valueAt(i);
-            if (context.assignedControllerNumber &&
-                    context.controllerNumber == controllerNumber &&
-                    context.mouseEmulationActive == originalContext.mouseEmulationActive) {
-                inputMap |= context.inputMap;
-                leftTrigger |= maxByMagnitude(leftTrigger, context.leftTrigger);
-                rightTrigger |= maxByMagnitude(rightTrigger, context.rightTrigger);
-                leftStickX |= maxByMagnitude(leftStickX, context.leftStickX);
-                leftStickY |= maxByMagnitude(leftStickY, context.leftStickY);
-                rightStickX |= maxByMagnitude(rightStickX, context.rightStickX);
-                rightStickY |= maxByMagnitude(rightStickY, context.rightStickY);
+        synchronized (contextLock) {
+            for (int i = 0; i < inputDeviceContexts.size(); i++) {
+                GenericControllerContext context = inputDeviceContexts.valueAt(i);
+                if (context.assignedControllerNumber &&
+                        context.controllerNumber == controllerNumber &&
+                        context.mouseEmulationActive == originalContext.mouseEmulationActive) {
+                    inputMap |= context.inputMap;
+                    leftTrigger = maxUnsignedTrigger(leftTrigger, context.leftTrigger);
+                    rightTrigger = maxUnsignedTrigger(rightTrigger, context.rightTrigger);
+                    leftStickX = maxByMagnitude(leftStickX, context.leftStickX);
+                    leftStickY = maxByMagnitude(leftStickY, context.leftStickY);
+                    rightStickX = maxByMagnitude(rightStickX, context.rightStickX);
+                    rightStickY = maxByMagnitude(rightStickY, context.rightStickY);
+                }
             }
-        }
-        for (int i = 0; i < usbDeviceContexts.size(); i++) {
-            GenericControllerContext context = usbDeviceContexts.valueAt(i);
-            if (context.assignedControllerNumber &&
-                    context.controllerNumber == controllerNumber &&
-                    context.mouseEmulationActive == originalContext.mouseEmulationActive) {
-                inputMap |= context.inputMap;
-                leftTrigger |= maxByMagnitude(leftTrigger, context.leftTrigger);
-                rightTrigger |= maxByMagnitude(rightTrigger, context.rightTrigger);
-                leftStickX |= maxByMagnitude(leftStickX, context.leftStickX);
-                leftStickY |= maxByMagnitude(leftStickY, context.leftStickY);
-                rightStickX |= maxByMagnitude(rightStickX, context.rightStickX);
-                rightStickY |= maxByMagnitude(rightStickY, context.rightStickY);
+            for (int i = 0; i < usbDeviceContexts.size(); i++) {
+                GenericControllerContext context = usbDeviceContexts.valueAt(i);
+                if (context.assignedControllerNumber &&
+                        context.controllerNumber == controllerNumber &&
+                        context.mouseEmulationActive == originalContext.mouseEmulationActive) {
+                    inputMap |= context.inputMap;
+                    leftTrigger = maxUnsignedTrigger(leftTrigger, context.leftTrigger);
+                    rightTrigger = maxUnsignedTrigger(rightTrigger, context.rightTrigger);
+                    leftStickX = maxByMagnitude(leftStickX, context.leftStickX);
+                    leftStickY = maxByMagnitude(leftStickY, context.leftStickY);
+                    rightStickX = maxByMagnitude(rightStickX, context.rightStickX);
+                    rightStickY = maxByMagnitude(rightStickY, context.rightStickY);
+                }
             }
-        }
-        if (defaultContext.controllerNumber == controllerNumber) {
-            inputMap |= defaultContext.inputMap;
-            leftTrigger |= maxByMagnitude(leftTrigger, defaultContext.leftTrigger);
-            rightTrigger |= maxByMagnitude(rightTrigger, defaultContext.rightTrigger);
-            leftStickX |= maxByMagnitude(leftStickX, defaultContext.leftStickX);
-            leftStickY |= maxByMagnitude(leftStickY, defaultContext.leftStickY);
-            rightStickX |= maxByMagnitude(rightStickX, defaultContext.rightStickX);
-            rightStickY |= maxByMagnitude(rightStickY, defaultContext.rightStickY);
+            if (defaultContext.controllerNumber == controllerNumber) {
+                inputMap |= defaultContext.inputMap;
+                leftTrigger = maxUnsignedTrigger(leftTrigger, defaultContext.leftTrigger);
+                rightTrigger = maxUnsignedTrigger(rightTrigger, defaultContext.rightTrigger);
+                leftStickX = maxByMagnitude(leftStickX, defaultContext.leftStickX);
+                leftStickY = maxByMagnitude(leftStickY, defaultContext.leftStickY);
+                rightStickX = maxByMagnitude(rightStickX, defaultContext.rightStickX);
+                rightStickY = maxByMagnitude(rightStickY, defaultContext.rightStickY);
+            }
         }
 
         if (originalContext.mouseEmulationActive) {
@@ -1860,7 +1873,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return vector;
     }
 
-    private void sendEmulatedMouseMove(short x, short y) {
+    private boolean sendEmulatedMouseMove(short x, short y, boolean resetWhenIdle) {
         Vector2d vector = convertRawStickAxisToPixelMovement(x, y);
         if (vector.getMagnitude() >= 1) {
             double speedMultiplier = prefConfig.getGamepadMouseSpeedMultiplier();
@@ -1869,9 +1882,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             if (deltaX != 0 || deltaY != 0) {
                 conn.sendMouseMove(deltaX, deltaY);
             }
-        } else {
+            return true;
+        } else if (resetWhenIdle) {
             gamepadMouseScaler.reset();
         }
+        return false;
     }
 
     private void sendEmulatedMouseScroll(short x, short y) {
@@ -2189,7 +2204,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 int zFactor = 1;
 
                 if (needsDeviceOrientationCorrection) {
-                    int deviceRotation = UiHelper.getDisplay(activityContext).getRotation();
+                    int deviceRotation = cachedDisplayRotation;
                     switch (deviceRotation) {
                         case Surface.ROTATION_0:
                         case Surface.ROTATION_180:
@@ -2253,59 +2268,58 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // Report rate is restricted to <= 200 Hz without the HIGH_SAMPLING_RATE_SENSORS permission
         reportRateHz = (short) Math.min(200, reportRateHz & 0xFFFF);
 
-        for (int i = 0; i < inputDeviceContexts.size(); i++) {
-            InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
+        synchronized (contextLock) {
+            if (stopped) {
+                return;
+            }
+            for (int i = 0; i < inputDeviceContexts.size(); i++) {
+                InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
 
-            if (deviceContext.controllerNumber == controllerNumber) {
-                // Store the desired report rate even if we don't have sensors. In some cases,
-                // input devices can be reconfigured at runtime which results in a change where
-                // sensors disappear and reappear. By storing the desired report rate, we can
-                // reapply the desired motion sensor configuration after they reappear.
-                switch (motionType) {
-                    case MoonBridge.LI_MOTION_TYPE_ACCEL:
-                        deviceContext.accelReportRateHz = reportRateHz;
-                        break;
-                    case MoonBridge.LI_MOTION_TYPE_GYRO:
-                        deviceContext.gyroReportRateHz = reportRateHz;
-                        break;
+                if (deviceContext.controllerNumber == controllerNumber) {
+                    switch (motionType) {
+                        case MoonBridge.LI_MOTION_TYPE_ACCEL:
+                            deviceContext.accelReportRateHz = reportRateHz;
+                            break;
+                        case MoonBridge.LI_MOTION_TYPE_GYRO:
+                            deviceContext.gyroReportRateHz = reportRateHz;
+                            break;
+                    }
+
+                    backgroundThreadHandler.removeCallbacks(deviceContext.enableSensorRunnable);
+
+                    SensorManager sm = deviceContext.sensorManager;
+                    if (sm == null) {
+                        continue;
+                    }
+
+                    switch (motionType) {
+                        case MoonBridge.LI_MOTION_TYPE_ACCEL:
+                            if (deviceContext.accelListener != null) {
+                                sm.unregisterListener(deviceContext.accelListener);
+                                deviceContext.accelListener = null;
+                            }
+
+                            Sensor accelSensor = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                            if (reportRateHz != 0 && accelSensor != null) {
+                                deviceContext.accelListener = createSensorListener(controllerNumber, motionType, sm == deviceSensorManager);
+                                sm.registerListener(deviceContext.accelListener, accelSensor, 1000000 / reportRateHz);
+                            }
+                            break;
+                        case MoonBridge.LI_MOTION_TYPE_GYRO:
+                            if (deviceContext.gyroListener != null) {
+                                sm.unregisterListener(deviceContext.gyroListener);
+                                deviceContext.gyroListener = null;
+                            }
+
+                            Sensor gyroSensor = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+                            if (reportRateHz != 0 && gyroSensor != null) {
+                                deviceContext.gyroListener = createSensorListener(controllerNumber, motionType, sm == deviceSensorManager);
+                                sm.registerListener(deviceContext.gyroListener, gyroSensor, 1000000 / reportRateHz);
+                            }
+                            break;
+                    }
+                    break;
                 }
-
-                backgroundThreadHandler.removeCallbacks(deviceContext.enableSensorRunnable);
-
-                SensorManager sm = deviceContext.sensorManager;
-                if (sm == null) {
-                    continue;
-                }
-
-                switch (motionType) {
-                    case MoonBridge.LI_MOTION_TYPE_ACCEL:
-                        if (deviceContext.accelListener != null) {
-                            sm.unregisterListener(deviceContext.accelListener);
-                            deviceContext.accelListener = null;
-                        }
-
-                        // Enable the accelerometer if requested
-                        Sensor accelSensor = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-                        if (reportRateHz != 0 && accelSensor != null) {
-                            deviceContext.accelListener = createSensorListener(controllerNumber, motionType, sm == deviceSensorManager);
-                            sm.registerListener(deviceContext.accelListener, accelSensor, 1000000 / reportRateHz);
-                        }
-                        break;
-                    case MoonBridge.LI_MOTION_TYPE_GYRO:
-                        if (deviceContext.gyroListener != null) {
-                            sm.unregisterListener(deviceContext.gyroListener);
-                            deviceContext.gyroListener = null;
-                        }
-
-                        // Enable the gyroscope if requested
-                        Sensor gyroSensor = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-                        if (reportRateHz != 0 && gyroSensor != null) {
-                            deviceContext.gyroListener = createSensorListener(controllerNumber, motionType, sm == deviceSensorManager);
-                            sm.registerListener(deviceContext.gyroListener, gyroSensor, 1000000 / reportRateHz);
-                        }
-                        break;
-                }
-                break;
             }
         }
     }
@@ -2346,23 +2360,17 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             keyCode = handleFlipFaceButtons(keyCode);
         }
 
-        // If the button hasn't been down long enough, sleep for a bit before sending the up event
-        // This allows "instant" button presses (like OUYA's virtual menu button) to work. This
-        // path should not be triggered during normal usage.
-        int buttonDownTime = (int)(event.getEventTime() - event.getDownTime());
-        if (buttonDownTime < ControllerHandler.MINIMUM_BUTTON_DOWN_TIME_MS)
-        {
-            // Since our sleep time is so short (<= 25 ms), it shouldn't cause a problem doing this
-            // in the UI thread.
-            try {
-                Thread.sleep(ControllerHandler.MINIMUM_BUTTON_DOWN_TIME_MS - buttonDownTime);
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-
-                // InterruptedException clears the thread's interrupt status. Since we can't
-                // handle that here, we will re-interrupt the thread to set the interrupt
-                // status back to true.
-                Thread.currentThread().interrupt();
+        // Skip legacy OUYA virtual button sleep when Snappy Input is enabled, and clamp negative
+        // eventTime - downTime deltas so a clock/timestamp glitch can never freeze the UI thread.
+        if (!prefConfig.snappyInput) {
+            long buttonDownTime = event.getEventTime() - event.getDownTime();
+            if (buttonDownTime >= 0 && buttonDownTime < ControllerHandler.MINIMUM_BUTTON_DOWN_TIME_MS) {
+                try {
+                    Thread.sleep(ControllerHandler.MINIMUM_BUTTON_DOWN_TIME_MS - buttonDownTime);
+                } catch (InterruptedException e) {
+                    e.printStackTrace();
+                    Thread.currentThread().interrupt();
+                }
             }
         }
 
@@ -2917,16 +2925,19 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
                 // Send mouse events from analog sticks
                 if (prefConfig.analogStickForScrolling == PreferenceConfiguration.AnalogStickForScrolling.RIGHT) {
-                    sendEmulatedMouseMove(leftStickX, leftStickY);
+                    sendEmulatedMouseMove(leftStickX, leftStickY, true);
                     sendEmulatedMouseScroll(rightStickX, rightStickY);
                 }
                 else if (prefConfig.analogStickForScrolling == PreferenceConfiguration.AnalogStickForScrolling.LEFT) {
-                    sendEmulatedMouseMove(rightStickX, rightStickY);
+                    sendEmulatedMouseMove(rightStickX, rightStickY, true);
                     sendEmulatedMouseScroll(leftStickX, leftStickY);
                 }
                 else {
-                    sendEmulatedMouseMove(leftStickX, leftStickY);
-                    sendEmulatedMouseMove(rightStickX, rightStickY);
+                    boolean leftMoved = sendEmulatedMouseMove(leftStickX, leftStickY, false);
+                    boolean rightMoved = sendEmulatedMouseMove(rightStickX, rightStickY, false);
+                    if (!leftMoved && !rightMoved) {
+                        gamepadMouseScaler.reset();
+                    }
                 }
 
                 // Requeue the callback
@@ -2937,7 +2948,21 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public void toggleMouseEmulation() {
             mainThreadHandler.removeCallbacks(mouseEmulationRunnable);
             gamepadMouseScaler.reset();
+            boolean wasActive = mouseEmulationActive;
             mouseEmulationActive = !mouseEmulationActive;
+            if (wasActive && mouseEmulationLastInputMap != 0) {
+                // Release any held emulated mouse buttons when turning mouse emulation OFF
+                if ((mouseEmulationLastInputMap & ControllerPacket.A_FLAG) != 0) {
+                    conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
+                }
+                if ((mouseEmulationLastInputMap & ControllerPacket.B_FLAG) != 0) {
+                    conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT);
+                }
+                if ((mouseEmulationLastInputMap & ControllerPacket.X_FLAG) != 0) {
+                    conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_MIDDLE);
+                }
+                mouseEmulationLastInputMap = 0;
+            }
             Toast.makeText(activityContext, "Mouse emulation is: " + (mouseEmulationActive ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
 
             if (mouseEmulationActive) {

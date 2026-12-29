@@ -153,6 +153,7 @@ struct VkApi {
     PFN_vkCreatePipelineCache CreatePipelineCache = nullptr;
     PFN_vkDestroyPipelineCache DestroyPipelineCache = nullptr;
     PFN_vkGetPipelineCacheData GetPipelineCacheData = nullptr;
+    PFN_vkMergePipelineCaches MergePipelineCaches = nullptr;
 
     bool loadLibrary() {
         if (GetInstanceProcAddr) {
@@ -277,6 +278,7 @@ struct VkApi {
         CreatePipelineCache = reinterpret_cast<PFN_vkCreatePipelineCache>(GetDeviceProcAddr(device, "vkCreatePipelineCache"));
         DestroyPipelineCache = reinterpret_cast<PFN_vkDestroyPipelineCache>(GetDeviceProcAddr(device, "vkDestroyPipelineCache"));
         GetPipelineCacheData = reinterpret_cast<PFN_vkGetPipelineCacheData>(GetDeviceProcAddr(device, "vkGetPipelineCacheData"));
+        MergePipelineCaches = reinterpret_cast<PFN_vkMergePipelineCaches>(GetDeviceProcAddr(device, "vkMergePipelineCaches"));
         return true;
     }
 

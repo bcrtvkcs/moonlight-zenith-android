@@ -56,7 +56,7 @@ public:
 private:
     int32_t openStreamLocked();
     void resetRingBufferLocked();
-    void configureBufferThresholdsLocked(bool bluetoothOrHighJitter, int32_t burstFrames);
+    void configureBufferThresholdsLocked(bool isBluetooth, bool mmapUsed, int32_t burstFrames);
     oboe::ChannelMask resolveChannelMask() const;
 
     const int32_t sampleRate_;
@@ -71,7 +71,9 @@ private:
     uint32_t capacityFrames_;
     uint32_t capacityMask_;
     std::atomic<uint32_t> maxBufferedFrames_{0};
+    std::atomic<uint32_t> basePrimeFrames_{0};
     std::atomic<uint32_t> primeFrames_{0};
+    std::atomic<uint32_t> reprimeFrames_{0};
     std::atomic<uint32_t> maxPrimeFrames_{0};
     std::vector<int16_t> ringBuffer_;
 
@@ -79,7 +81,9 @@ private:
     std::atomic<uint64_t> writeFrame_{0};
     std::atomic<uint64_t> readFrame_{0};
     std::atomic<bool> primed_{false};
+    std::atomic<bool> hadInitialPrime_{false};
     std::atomic<bool> fadeInPending_{false};
+    uint64_t cleanFramesSinceUnderrun_{0};
     std::atomic<uint64_t> underrunCount_{0};
     std::atomic<uint64_t> droppedPackets_{0};
 

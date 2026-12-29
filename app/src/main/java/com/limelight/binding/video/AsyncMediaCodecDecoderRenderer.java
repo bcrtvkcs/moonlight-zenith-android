@@ -15,6 +15,9 @@ import androidx.annotation.NonNull;
 import com.limelight.LimeLog;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.utils.UiHelper;
+
+import android.view.Surface;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
@@ -200,10 +203,35 @@ public class AsyncMediaCodecDecoderRenderer extends MediaCodecDecoderRenderer {
     }
 
     @Override
+    public void switchOutputSurfaceLive(Surface surface) {
+        this.outputSurfaceOverride = surface;
+        synchronized (asyncCodecLock) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && videoDecoder != null && surface != null && surface.isValid()) {
+                try {
+                    videoDecoder.setOutputSurface(surface);
+                    LimeLog.info("AsyncMediaCodec switched output surface live");
+                } catch (Exception e) {
+                    LimeLog.warning("AsyncMediaCodec live setOutputSurface failed; scheduling restart: " + e.getMessage());
+                    promoteRecovery(ASYNC_RECOVERY_RESTART);
+                }
+            }
+        }
+    }
+
+    @Override
     public void doFrame(long frameTimeNanos) {
         if (stopping) {
             return;
         }
+
+        // Read VSync offset OUTSIDE asyncCodecLock so Binder IPC never stalls codec callbacks
+        long appVsyncOffsetNs = 0L;
+        try {
+            appVsyncOffsetNs = UiHelper.getDisplay(activity).getAppVsyncOffsetNanos();
+        } catch (Throwable ignored) {
+        }
+        long adjustedFrameTimeNs = frameTimeNanos - appVsyncOffsetNs;
+
         synchronized (asyncCodecLock) {
             if (stopping || videoDecoder == null) {
                 return;
@@ -212,7 +240,31 @@ public class AsyncMediaCodecDecoderRenderer extends MediaCodecDecoderRenderer {
                 Choreographer.getInstance().postFrameCallback(this);
                 return;
             }
-            super.doFrame(frameTimeNanos);
+
+            long actualFrameTimeDeltaNs = adjustedFrameTimeNs - lastRenderedFrameTimeNanos;
+            long expectedFrameTimeDeltaNs = 800000000L / Math.max(1, refreshRate);
+            if (actualFrameTimeDeltaNs >= expectedFrameTimeDeltaNs) {
+                QueuedOutputBuffer nextOutputBuffer = outputBufferQueue.poll();
+                if (nextOutputBuffer != null) {
+                    try {
+                        videoDecoder.releaseOutputBuffer(nextOutputBuffer.index, adjustedFrameTimeNs);
+                        lastRenderedFrameTimeNanos = adjustedFrameTimeNs;
+                        activeWindowVideoStats.recordFrameRendered();
+                        recordFramePresented(nextOutputBuffer.presentationTimeUs, System.nanoTime());
+                    } catch (IllegalStateException ignored) {
+                        try {
+                            videoDecoder.releaseOutputBuffer(nextOutputBuffer.index, false);
+                        } catch (IllegalStateException e) {
+                            // Never invoke super.doFrame()'s synchronous CR_FLAG_* barrier (deadlocks in async mode)
+                            scheduleAsyncRecoveryForException(e);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!stopping) {
+            Choreographer.getInstance().postFrameCallback(this);
         }
     }
 
@@ -249,17 +301,6 @@ public class AsyncMediaCodecDecoderRenderer extends MediaCodecDecoderRenderer {
             }
         }
 
-        if (asyncCallbackThread != null) {
-            asyncCallbackThread.quitSafely();
-            try {
-                asyncCallbackThread.join(1000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            asyncCallbackThread = null;
-            asyncCallbackHandler = null;
-        }
-
         adpfHintHelper.close();
     }
 
@@ -278,18 +319,44 @@ public class AsyncMediaCodecDecoderRenderer extends MediaCodecDecoderRenderer {
                 videoDecoder = null;
             }
         }
+
+        // Quit callback thread AFTER videoDecoder.stop()/release() completes
+        if (asyncCallbackThread != null) {
+            asyncCallbackThread.quitSafely();
+            try {
+                asyncCallbackThread.join(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            asyncCallbackThread = null;
+            asyncCallbackHandler = null;
+        }
+
+        super.cleanup();
     }
 
     @Override
     public void setHdrMode(boolean enabled, byte[] hdrMetadata) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            boolean bypassVulkanForHdr = false;
             synchronized (hdrMetadataLock) {
                 if (currentHdrMetadata != null && (!enabled || hdrMetadata == null)) {
                     currentHdrMetadata = null;
                 } else if (enabled && hdrMetadata != null && !Arrays.equals(currentHdrMetadata, hdrMetadata)) {
                     currentHdrMetadata = hdrMetadata.clone();
+                    if (outputSurfaceOverride != null) {
+                        outputSurfaceOverride = null;
+                        bypassVulkanForHdr = true;
+                    }
                 } else {
                     return;
+                }
+            }
+            if (bypassVulkanForHdr) {
+                LimeLog.info("AsyncMediaCodec mid-stream HDR10 enabled; bypassing 8-bit Vulkan surface override");
+                Runnable listener = hdrVulkanBypassListener;
+                if (listener != null) {
+                    listener.run();
                 }
             }
             asyncRecoveryAttempts = 0;
@@ -433,10 +500,17 @@ public class AsyncMediaCodecDecoderRenderer extends MediaCodecDecoderRenderer {
                     }
                     continue;
                 }
-                decoderWatchdog.onInputActivity(System.nanoTime());
+                long nowNs = System.nanoTime();
+                decoderWatchdog.onInputActivity(nowNs);
                 if (SystemClock.uptimeMillis() - startMs >= 3000) {
-                    LimeLog.warning("AsyncMediaCodec: input buffer wait exceeded 3000 ms; triggering recovery");
-                    promoteRecovery(ASYNC_RECOVERY_FLUSH);
+                    DecoderWatchdog.Action action = decoderWatchdog.onInputStarvationTimeout(nowNs);
+                    if (action == DecoderWatchdog.Action.RESTART) {
+                        LimeLog.warning("AsyncMediaCodec: repeated input starvation >= 3000 ms; escalating to RESTART");
+                        promoteRecovery(ASYNC_RECOVERY_RESTART);
+                    } else {
+                        LimeLog.warning("AsyncMediaCodec: input buffer wait exceeded 3000 ms; triggering FLUSH");
+                        promoteRecovery(ASYNC_RECOVERY_FLUSH);
+                    }
                     return -1;
                 }
             } catch (InterruptedException e) {
@@ -508,12 +582,15 @@ public class AsyncMediaCodecDecoderRenderer extends MediaCodecDecoderRenderer {
             return MoonBridge.DR_OK;
         }
 
+        if (!inputThreadRegisteredForAdpf) {
+            inputThreadRegisteredForAdpf = true;
+            adpfHintHelper.registerThread(Process.myTid());
+        }
+
         if (lastFrameNumber == 0) {
             activeWindowVideoStats.measurementStartTimestamp = SystemClock.uptimeMillis();
         } else if (frameNumber != lastFrameNumber && frameNumber != lastFrameNumber + 1) {
-            activeWindowVideoStats.framesLost += frameNumber - lastFrameNumber - 1;
-            activeWindowVideoStats.totalFrames += frameNumber - lastFrameNumber - 1;
-            activeWindowVideoStats.frameLossEvents++;
+            activeWindowVideoStats.recordFrameLoss(frameNumber - lastFrameNumber - 1);
         }
 
         if (lastFrameNumber != frameNumber && frameType == MoonBridge.FRAME_TYPE_IDR) {
@@ -576,19 +653,8 @@ public class AsyncMediaCodecDecoderRenderer extends MediaCodecDecoderRenderer {
             }
         }
 
-        if (frameHostProcessingLatency != 0) {
-            if (activeWindowVideoStats.minHostProcessingLatency != 0) {
-                activeWindowVideoStats.minHostProcessingLatency = (char) Math.min(activeWindowVideoStats.minHostProcessingLatency, frameHostProcessingLatency);
-            } else {
-                activeWindowVideoStats.minHostProcessingLatency = frameHostProcessingLatency;
-            }
-            activeWindowVideoStats.framesWithHostProcessingLatency += 1;
-        }
-        activeWindowVideoStats.maxHostProcessingLatency = (char) Math.max(activeWindowVideoStats.maxHostProcessingLatency, frameHostProcessingLatency);
-        activeWindowVideoStats.totalHostProcessingLatency += frameHostProcessingLatency;
-        activeWindowVideoStats.totalFramesReceived++;
-        activeWindowVideoStats.totalFrames++;
-        activeWindowVideoStats.totalTimeMs += (enqueueTimeUs - receiveTimeUs) / 1000;
+        activeWindowVideoStats.recordHostProcessingLatency(frameHostProcessingLatency);
+        activeWindowVideoStats.recordFrameReceived(Math.max(0L, enqueueTimeUs - receiveTimeUs));
 
         int codecFlags = 0;
         boolean fuseCsd = false;

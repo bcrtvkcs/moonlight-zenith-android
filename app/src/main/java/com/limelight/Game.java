@@ -211,6 +211,23 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     private byte pendingVirtualAltModifiers = 0;
     private boolean discardedVirtualAlt = false;
     private final SparseIntArray syntheticChordModifiers = new SparseIntArray();
+    private static final class SentKeyRecord {
+        final short vkCode;
+        final boolean syntheticShiftPressed;
+        final boolean physicalShiftSuppressed;
+        final boolean sentAsUtf8;
+        final byte flags;
+
+        SentKeyRecord(short vkCode, boolean syntheticShiftPressed, boolean physicalShiftSuppressed,
+                      boolean sentAsUtf8, byte flags) {
+            this.vkCode = vkCode;
+            this.syntheticShiftPressed = syntheticShiftPressed;
+            this.physicalShiftSuppressed = physicalShiftSuppressed;
+            this.sentAsUtf8 = sentAsUtf8;
+            this.flags = flags;
+        }
+    }
+    private final android.util.SparseArray<SentKeyRecord> activeHostKeys = new android.util.SparseArray<>();
     private boolean grabbedInput = true;
     private boolean lastImeVisible = false;
     private boolean cursorVisible = false;
@@ -237,9 +254,11 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 // Cancel the ongoing touch on the host side
                 conn.sendTouchEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0, 0, 0, 0, 0, 0, MoonBridge.LI_ROT_UNKNOWN);
 
-                // Move mouse to the long press coordinates
-                if (streamView != null) {
-                    conn.sendMousePosition((short) nativeTouchDownX, (short) nativeTouchDownY, (short) streamView.getWidth(), (short) streamView.getHeight());
+                // Move mouse to the clamped long press coordinates
+                if (streamView != null && streamView.getWidth() > 0 && streamView.getHeight() > 0) {
+                    int clampedX = Math.max(0, Math.min(nativeTouchDownX, streamView.getWidth()));
+                    int clampedY = Math.max(0, Math.min(nativeTouchDownY, streamView.getHeight()));
+                    conn.sendMousePosition((short) clampedX, (short) clampedY, (short) streamView.getWidth(), (short) streamView.getHeight());
                 }
 
                 // Send right click
@@ -729,6 +748,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 }, (enable) -> {
                     prefConfig.touchscreenTrackpad = enable;
                     for (int i = 0; i < touchContextMap.length; i++) {
+                        if (touchContextMap[i] != null) {
+                            touchContextMap[i].cancelTouch();
+                        }
                         if (!prefConfig.touchscreenTrackpad) {
                             touchContextMap[i] = new AbsoluteTouchContext(conn, i, streamView);
                         } else {
@@ -760,6 +782,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                     return Unit.INSTANCE;
                 }
         );
+        setNativeTouchEventMode(!prefConfig.touchscreenTrackpad);
         setOnExternalHostInputSent(() -> {
             if (streamView != null) {
                 streamView.resetImeTextBuffer();
@@ -864,15 +887,19 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         // Set requested orientation for possible new screen size
         setPreferredOrientationForCurrentDisplay();
 
-//        if (virtualController != null) {
-//            // Refresh layout of OSC for possible new screen size
-//            virtualController.refreshLayout();
-//            if (virtualController.isShow()){
-//                virtualController.show();
-//            }else{
-//                virtualController.hide();
-//            }
-//        }
+        if (controllerHandler != null) {
+            controllerHandler.updateDisplayRotation();
+        }
+
+        if (virtualController != null) {
+            boolean wasVisible = virtualController.isShow();
+            virtualController.refreshLayout();
+            if (wasVisible) {
+                virtualController.show();
+            } else {
+                virtualController.hide();
+            }
+        }
     }
 
     private boolean hasPipMediaActions() {
@@ -1127,10 +1154,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             setFloatButtonVisibility(View.VISIBLE);
 
             // Restore overlays to previous state when leaving PiP
-
-//            if (virtualController != null) {
-//                virtualController.show();
-//            }
+            if (virtualController != null && prefConfig != null && prefConfig.onscreenController) {
+                virtualController.show();
+            }
 
             if (prefConfig != null && prefConfig.enablePerfOverlay && performanceOverlayView != null) {
                 performanceOverlayView.setVisibility(View.VISIBLE);
@@ -1182,9 +1208,14 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         // We can't guarantee the state of modifiers keys which may have
         // lifted while focus was not on us. Clear the modifier state.
         releaseAllSyntheticModifiers();
+        this.activeHostKeys.clear();
         this.modifierFlags = 0;
         this.pendingVirtualAltVk = 0;
         this.discardedVirtualAlt = false;
+        if (!hasFocus) {
+            nativeTouchHandler.removeCallbacks(nativeLongPressRunnable);
+            nativeTouchLongPressFired = false;
+        }
 
         if (!hasFocus && streamView != null) {
             streamView.resetImeTextBuffer();
@@ -1198,13 +1229,17 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     }
 
     private boolean isRefreshRateEqualMatch(float refreshRate) {
-        return refreshRate >= prefConfig.fps &&
-                refreshRate <= prefConfig.fps + 3;
+        return refreshRate >= prefConfig.fps - 0.5f &&
+                refreshRate <= prefConfig.fps + 3.0f;
     }
 
     private boolean isRefreshRateGoodMatch(float refreshRate) {
-        return refreshRate >= prefConfig.fps &&
-                Math.round(refreshRate) % prefConfig.fps <= 3;
+        if (refreshRate < prefConfig.fps - 0.5f) {
+            return false;
+        }
+        int roundedRefresh = Math.round(refreshRate);
+        int nearestMultiple = Math.max(1, Math.round((float) roundedRefresh / prefConfig.fps)) * prefConfig.fps;
+        return Math.abs(roundedRefresh - nearestMultiple) <= 3;
     }
 
     private boolean shouldIgnoreInsetsForResolution(int width, int height) {
@@ -1505,10 +1540,20 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         }
 
         if (lowLatencyWifiLock != null) {
-            lowLatencyWifiLock.release();
+            try {
+                if (lowLatencyWifiLock.isHeld()) {
+                    lowLatencyWifiLock.release();
+                }
+            } catch (Throwable ignored) {
+            }
         }
         if (highPerfWifiLock != null) {
-            highPerfWifiLock.release();
+            try {
+                if (highPerfWifiLock.isHeld()) {
+                    highPerfWifiLock.release();
+                }
+            } catch (Throwable ignored) {
+            }
         }
 
         if (connectedToUsbDriverService) {
@@ -1538,6 +1583,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         if (streamView != null) {
             streamView.resetImeTextBuffer();
         }
+        nativeTouchHandler.removeCallbacks(nativeLongPressRunnable);
+        nativeTouchLongPressFired = false;
+        activeHostKeys.clear();
         releaseAllSyntheticModifiers();
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
@@ -1795,6 +1843,14 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyDown(KeyEvent event) {
+        // Close Attect overflow menu / sub-pickers on Back instead of terminating the stream
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && isOverflowMenuVisible()) {
+            if (event.getRepeatCount() == 0) {
+                handleBackPressForOverflow();
+            }
+            return true;
+        }
+
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -1871,6 +1927,27 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 return false;
             }
 
+            // Release the EXACT VK/modifier state recorded on handleKeyDown so lifting Shift
+            // before a character key on non-US layouts never leaves a repeating stuck key on the host.
+            int activeKeySlot = (event.getDeviceId() << 16) ^ (keyCode & 0xFFFF);
+            SentKeyRecord sentRecord = activeHostKeys.get(activeKeySlot);
+            if (sentRecord != null) {
+                activeHostKeys.delete(activeKeySlot);
+                if (!sentRecord.sentAsUtf8 && sentRecord.vkCode != 0) {
+                    byte modifier = getModifierState(event);
+                    sendHostKey(sentRecord.vkCode, KeyboardPacket.KEY_UP, modifier, sentRecord.flags);
+                    if (sentRecord.syntheticShiftPressed) {
+                        sendHostSyntheticShift(KeyboardPacket.KEY_UP, (byte) (modifier & ~KeyboardPacket.MODIFIER_SHIFT));
+                    }
+                }
+                if (sentRecord.physicalShiftSuppressed && event.isShiftPressed()) {
+                    // Restore physical Shift if still held after releasing the shifted character
+                    sendHostKey((short) 0x80A0, KeyboardPacket.KEY_DOWN, getModifierState(event), (byte) 0);
+                }
+                releaseSyntheticChordModifiers(keyCode);
+                return true;
+            }
+
             int rawUnicode = event.getUnicodeChar();
             int unicodeChar = ((rawUnicode & KeyCharacterMap.COMBINING_ACCENT) == 0)
                     ? (rawUnicode & KeyCharacterMap.COMBINING_ACCENT_MASK)
@@ -1903,6 +1980,8 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             boolean hasShortcutModifier = event.isCtrlPressed() || event.isMetaPressed() ||
                     (event.isAltPressed() && !isSyntheticVirtualAltChar);
 
+            int activeKeySlot = (event.getDeviceId() << 16) ^ (keyCode & 0xFFFF);
+
             if (!hasShortcutModifier && override != null) {
                 // Eat repeat down events
                 if (event.getRepeatCount() > 0) {
@@ -1915,20 +1994,26 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                         sendHostKey((short) 0x80A1, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
                     }
                     sendHostUtf8(new String(Character.toChars(unicodeChar)));
+                    activeHostKeys.put(activeKeySlot, new SentKeyRecord((short) 0, false, hostShiftDown, true, (byte) 0));
                     return true;
                 }
+                boolean syntheticShiftPressed = false;
+                boolean physicalShiftSuppressed = false;
                 byte modifier = (byte) (getModifierState(event) & ~(KeyboardPacket.MODIFIER_ALT | KeyboardPacket.MODIFIER_SHIFT));
                 if (override.requiresShift) {
                     modifier = (byte) (modifier | KeyboardPacket.MODIFIER_SHIFT);
                     if (!hostShiftDown) {
                         sendHostSyntheticShift(KeyboardPacket.KEY_DOWN, modifier);
+                        syntheticShiftPressed = true;
                     }
                 } else if (hostShiftDown) {
                     sendHostKey((short) 0x80A0, KeyboardPacket.KEY_UP, modifier, (byte) 0);
                     sendHostKey((short) 0x80A1, KeyboardPacket.KEY_UP, modifier, (byte) 0);
+                    physicalShiftSuppressed = true;
                 }
                 short translatedVk = (short) (0x8000 | override.vkCode);
                 sendHostKey(translatedVk, KeyboardPacket.KEY_DOWN, modifier, (byte) 0);
+                activeHostKeys.put(activeKeySlot, new SentKeyRecord(translatedVk, syntheticShiftPressed, physicalShiftSuppressed, false, (byte) 0));
                 return true;
             }
 
@@ -1970,8 +2055,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 }
             }
 
-            sendHostKey(translated, KeyboardPacket.KEY_DOWN, getModifierState(event),
-                    keyboardTranslator.hasNormalizedMapping(keyCode, event.getDeviceId()) ? (byte) 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+            byte kbeFlags = keyboardTranslator.hasNormalizedMapping(keyCode, event.getDeviceId()) ? (byte) 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED;
+            sendHostKey(translated, KeyboardPacket.KEY_DOWN, getModifierState(event), kbeFlags);
+            activeHostKeys.put(activeKeySlot, new SentKeyRecord(translated, false, false, false, kbeFlags));
         }
 
         return true;
@@ -1984,6 +2070,11 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyUp(KeyEvent event) {
+        // Consume Back KEY_UP if it was closing the Attect menu
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && isOverflowMenuVisible()) {
+            return true;
+        }
+
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -2062,6 +2153,27 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             // Pass through keyboard input if we're not grabbing
             if (!grabbedInput) {
                 return false;
+            }
+
+            // Release the EXACT VK/modifier state recorded on handleKeyDown so lifting Shift
+            // before a character key on non-US layouts never leaves a repeating stuck key on the host.
+            int activeKeySlot = (event.getDeviceId() << 16) ^ (keyCode & 0xFFFF);
+            SentKeyRecord sentRecord = activeHostKeys.get(activeKeySlot);
+            if (sentRecord != null) {
+                activeHostKeys.delete(activeKeySlot);
+                if (!sentRecord.sentAsUtf8 && sentRecord.vkCode != 0) {
+                    byte modifier = getModifierState(event);
+                    sendHostKey(sentRecord.vkCode, KeyboardPacket.KEY_UP, modifier, sentRecord.flags);
+                    if (sentRecord.syntheticShiftPressed) {
+                        sendHostSyntheticShift(KeyboardPacket.KEY_UP, (byte) (modifier & ~KeyboardPacket.MODIFIER_SHIFT));
+                    }
+                }
+                if (sentRecord.physicalShiftSuppressed && event.isShiftPressed()) {
+                    // Restore physical Shift if still held after releasing the shifted character
+                    sendHostKey((short) 0x80A0, KeyboardPacket.KEY_DOWN, getModifierState(event), (byte) 0);
+                }
+                releaseSyntheticChordModifiers(keyCode);
+                return true;
             }
 
             int rawUnicode = event.getUnicodeChar();
@@ -3118,8 +3230,12 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             }
 
             if (nativeTouchLongPressFired) {
-                if (actionMasked == MotionEvent.ACTION_UP || actionMasked == MotionEvent.ACTION_POINTER_UP || actionMasked == MotionEvent.ACTION_CANCEL) {
-                    nativeTouchLongPressFired = false; // Reset on finger lift
+                boolean primaryLifted = (actionMasked == MotionEvent.ACTION_UP || actionMasked == MotionEvent.ACTION_CANCEL)
+                        || (actionMasked == MotionEvent.ACTION_POINTER_UP
+                        && event.getPointerId(event.getActionIndex()) == nativeTouchPointerId);
+                if (primaryLifted) {
+                    nativeTouchLongPressFired = false; // Reset only when the triggering finger lifts
+                    nativeTouchPointerId = -1;
                 }
                 return true; // Consume event without sending it to PC
             }
@@ -3318,20 +3434,24 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                     }
                 }
 
-                // Handle stylus presses
+                // Handle stylus presses (store coordinates relative to streamView to match updateMousePosition)
                 if (event.getPointerCount() == 1 && event.getActionIndex() == 0) {
+                    float stylusX = (view == streamView || streamView == null)
+                            ? event.getX(0) : (event.getX(0) - streamView.getX());
+                    float stylusY = (view == streamView || streamView == null)
+                            ? event.getY(0) : (event.getY(0) - streamView.getY());
                     if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                         if (event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) {
                             lastAbsTouchDownTime = event.getEventTime();
-                            lastAbsTouchDownX = event.getX(0);
-                            lastAbsTouchDownY = event.getY(0);
+                            lastAbsTouchDownX = stylusX;
+                            lastAbsTouchDownY = stylusY;
 
                             // Stylus is left click
                             conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_LEFT);
                         } else if (event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER) {
                             lastAbsTouchDownTime = event.getEventTime();
-                            lastAbsTouchDownX = event.getX(0);
-                            lastAbsTouchDownY = event.getY(0);
+                            lastAbsTouchDownX = stylusX;
+                            lastAbsTouchDownY = stylusY;
 
                             // Eraser is right click
                             conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_RIGHT);
@@ -3339,15 +3459,15 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                     } else if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
                         if (event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) {
                             lastAbsTouchUpTime = event.getEventTime();
-                            lastAbsTouchUpX = event.getX(0);
-                            lastAbsTouchUpY = event.getY(0);
+                            lastAbsTouchUpX = stylusX;
+                            lastAbsTouchUpY = stylusY;
 
                             // Stylus is left click
                             conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
                         } else if (event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER) {
                             lastAbsTouchUpTime = event.getEventTime();
-                            lastAbsTouchUpX = event.getX(0);
-                            lastAbsTouchUpY = event.getY(0);
+                            lastAbsTouchUpX = stylusX;
+                            lastAbsTouchUpY = stylusY;
 
                             // Eraser is right click
                             conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT);
@@ -3613,8 +3733,13 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             // thread to keep things smooth for the UI. Inside moonlight-common,
             // we prevent another thread from starting a connection before and
             // during the process of stopping this one.
+            // Synchronously halt Vulkan presentation BEFORE releasing/nulling so surfaceDestroyed()
+            // can never race against a background thread still drawing to ANativeWindow.
             final VulkanVideoBridge bridgeToRelease = vulkanVideoBridge;
             vulkanVideoBridge = null;
+            if (bridgeToRelease != null) {
+                bridgeToRelease.stopPresentation();
+            }
             new Thread() {
                 public void run() {
                     conn.stop();
@@ -3892,6 +4017,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
         if (!attemptedConnection) {
             attemptedConnection = true;
+            connecting = true;
 
             // Update GameManager state to indicate we're "loading" while connecting
             UiHelper.notifyStreamConnecting(Game.this);
@@ -3906,21 +4032,60 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                         Toast.makeText(Game.this, R.string.vulkan_upscaler_hdr_bypass_toast, Toast.LENGTH_LONG).show();
                     }
                 } else if (Build.VERSION.SDK_INT >= VulkanVideoConfig.MIN_API_LEVEL && VulkanVideoBridge.isSupported()) {
-                    VulkanVideoBridge bridge = new VulkanVideoBridge(vkCfg);
-                    if (bridge.start(Game.this, holder.getSurface(), width, height, prefConfig.width, prefConfig.height)) {
+                    boolean allowDrop = prefConfig.framePacing != PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS
+                            && prefConfig.framePacing != PreferenceConfiguration.FRAME_PACING_CAP_FPS;
+                    int csHint = VulkanVideoBridge.COLOR_SPACE_AUTO;
+                    int preferredCs = decoderRenderer.getPreferredColorSpace();
+                    if (preferredCs == MoonBridge.COLORSPACE_REC_709) {
+                        csHint = VulkanVideoBridge.COLOR_SPACE_BT709;
+                    } else if (preferredCs == MoonBridge.COLORSPACE_REC_601) {
+                        csHint = VulkanVideoBridge.COLOR_SPACE_BT601;
+                    }
+                    final VulkanVideoBridge bridge = new VulkanVideoBridge(vkCfg);
+                    bridge.setAdpfHintHelper(decoderRenderer.getAdpfHintHelper());
+                    bridge.setFallbackListener(reason -> runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        if (vulkanVideoBridge == bridge) {
+                            vulkanVideoBridge = null;
+                            decoderRenderer.setVulkanStatusProvider(null);
+                            if (streamView != null && streamView.getHolder().getSurface().isValid()) {
+                                decoderRenderer.switchOutputSurfaceLive(streamView.getHolder().getSurface());
+                            }
+                            bridge.stopPresentation();
+                            new Thread(bridge::release, "VulkanFallbackRelease").start();
+                            if (!prefConfig.disableWarnings) {
+                                Toast.makeText(Game.this, R.string.vulkan_upscaler_fallback_toast, Toast.LENGTH_LONG).show();
+                            }
+                        }
+                    }));
+                    decoderRenderer.setHdrVulkanBypassListener(() -> runOnUiThread(() -> {
+                        if (vulkanVideoBridge == bridge) {
+                            vulkanVideoBridge = null;
+                            decoderRenderer.setVulkanStatusProvider(null);
+                            bridge.stopPresentation();
+                            new Thread(bridge::release, "VulkanHdrBypassRelease").start();
+                            if (!prefConfig.disableWarnings) {
+                                Toast.makeText(Game.this, R.string.vulkan_upscaler_hdr_bypass_toast, Toast.LENGTH_LONG).show();
+                            }
+                        }
+                    }));
+                    if (bridge.start(Game.this, holder.getSurface(), width, height, prefConfig.width, prefConfig.height,
+                            allowDrop, csHint, prefConfig.fullRange)) {
                         vulkanVideoBridge = bridge;
                         decoderRenderer.setOutputSurfaceOverride(bridge.getDecoderInputSurface());
                         decoderRenderer.setVulkanStatusProvider(new MediaCodecDecoderRenderer.VulkanStatusProvider() {
                             @Override
                             public String getActivePipelineBadge() {
                                 VulkanVideoBridge active = vulkanVideoBridge;
-                                return active != null ? active.getCurrentConfig().formatActivePipelineBadge() : "Off";
+                                return active != null ? active.getRuntimePipelineBadge() : "Off";
                             }
 
                             @Override
                             public float getLastFrameGpuMs() {
                                 VulkanVideoBridge active = vulkanVideoBridge;
-                                return active != null ? active.getLastFrameGpuMs() : 0.0f;
+                                return active != null ? active.getLastFrameGpuMs() : -1.0f;
                             }
                         });
                     } else {
@@ -3949,31 +4114,30 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
         surfaceCreated = true;
 
-        // Android will pick the lowest matching refresh rate for a given frame rate value, so we want
-        // to report the true FPS value if refresh rate reduction is enabled. We also report the true
-        // FPS value if there's no suitable matching refresh rate. In that case, Android could try to
-        // select a lower refresh rate that avoids uneven pull-down (ex: 30 Hz for a 60 FPS stream on
-        // a display that maxes out at 50 Hz).
-        if (mayReduceRefreshRate() || desiredRefreshRate < prefConfig.fps) {
-            desiredFrameRate = prefConfig.fps;
-        } else {
-            // Otherwise, we will pretend that our frame rate matches the refresh rate we picked in
-            // prepareDisplayForRendering(). This will usually be the highest refresh rate that our
-            // frame rate evenly divides into, which ensures the lowest possible display latency.
+        // If stream FPS exceeds display max Hz (e.g. unlockFps 144 FPS on a 120 Hz LTPO panel),
+        // do NOT pass prefConfig.fps with FIXED_SOURCE, or SurfaceFlinger's RefreshRateSelector
+        // drops LTPO panels down to an exact divisor like 48 Hz (144/48=3) or 30 Hz (90/30=3).
+        boolean exceedsDisplayRefresh = desiredRefreshRate > 0f && desiredRefreshRate < prefConfig.fps - 0.5f;
+        int frameRateCompatibility;
+        if (exceedsDisplayRefresh) {
             desiredFrameRate = desiredRefreshRate;
+            frameRateCompatibility = Surface.FRAME_RATE_COMPATIBILITY_DEFAULT;
+        } else if (mayReduceRefreshRate()) {
+            desiredFrameRate = prefConfig.fps;
+            frameRateCompatibility = Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE;
+        } else {
+            desiredFrameRate = desiredRefreshRate;
+            frameRateCompatibility = Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE;
         }
 
         // Tell the OS about our frame rate to allow it to adapt the display refresh rate appropriately
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // We want to change frame rate even if it's not seamless, since prepareDisplayForRendering()
-            // will not set the display mode on S+ if it only differs by the refresh rate. It depends
-            // on us to trigger the frame rate switch here.
             holder.getSurface().setFrameRate(desiredFrameRate,
-                    Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                    frameRateCompatibility,
                     Surface.CHANGE_FRAME_RATE_ALWAYS);
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             holder.getSurface().setFrameRate(desiredFrameRate,
-                    Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+                    frameRateCompatibility);
         }
 
         // Disable producer throttling on the underlying surface for reduced latency

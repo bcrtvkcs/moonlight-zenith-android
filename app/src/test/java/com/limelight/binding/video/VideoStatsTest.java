@@ -107,4 +107,14 @@ public class VideoStatsTest {
         assertEquals(0, copy.getFrameIntervalSampleCount());
         assertEquals(0f, copy.getOnePercentLowFps(), 0.001f);
     }
+
+    @Test
+    public void testSubMillisecondEndToEndLatencyAvoidsPerFrameTruncation() {
+        VideoStats stats = new VideoStats();
+        for (int i = 0; i < 10; i++) {
+            stats.recordFrameReceived(600L); // 0.6 ms receive
+            stats.recordTotalTimeUs(1_900L); // 1.9 ms decode (total 2.5 ms/frame)
+        }
+        assertEquals(2.5f, stats.getAverageEndToEndLatencyMs(), 0.01f);
+    }
 }

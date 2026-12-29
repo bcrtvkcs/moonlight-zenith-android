@@ -939,8 +939,12 @@ fun GlassModalDialog(
     cancelable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    if (visible && cancelable) {
-        BackHandler(onBack = onDismiss)
+    if (visible) {
+        BackHandler(enabled = true) {
+            if (cancelable) {
+                onDismiss()
+            }
+        }
     }
     AnimatedVisibility(
         visible = visible,

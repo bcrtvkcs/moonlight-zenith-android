@@ -1,7 +1,7 @@
 # Application.mk for Moonlight
 
-# Our minimum version is Android 5.0
-APP_PLATFORM := android-21
+# Our minimum version matches app/build.gradle minSdk 23
+APP_PLATFORM := android-23
 
 # Required for Google Oboe Prefab (c++_shared)
 APP_STL := c++_shared

@@ -101,24 +101,35 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         LimeLog.info("Art scaling divisor: " + scalingDivisor);
 
         if (loader != null) {
-            // Cancel operations on the old loader
-            cancelQueuedOperations();
+            // Shut down the old loader's thread pools before creating a new one
+            loader.shutdown();
+            loader.freeCacheMemory();
         }
 
+        Context appContext = context.getApplicationContext();
         this.loader = new CachedAppAssetLoader(computer, scalingDivisor,
-                new NetworkAssetLoader(context, uniqueId),
+                new NetworkAssetLoader(appContext, uniqueId),
                 new MemoryAssetLoader(),
-                new DiskAssetLoader(context),
-                BitmapFactory.decodeResource(context.getResources(), R.drawable.no_app_image));
+                new DiskAssetLoader(appContext),
+                BitmapFactory.decodeResource(appContext.getResources(), R.drawable.no_app_image));
 
         // This will trigger the view to reload with the new layout
         setLayoutId(getLayoutIdForPreferences(prefs));
     }
 
     public void cancelQueuedOperations() {
-        loader.cancelForegroundLoads();
-        loader.cancelBackgroundLoads();
-        loader.freeCacheMemory();
+        if (loader != null) {
+            loader.cancelForegroundLoads();
+            loader.cancelBackgroundLoads();
+            loader.freeCacheMemory();
+        }
+    }
+
+    public void shutdownLoader() {
+        if (loader != null) {
+            loader.shutdown();
+            loader.freeCacheMemory();
+        }
     }
 
     public CachedAppAssetLoader getAssetLoader() {

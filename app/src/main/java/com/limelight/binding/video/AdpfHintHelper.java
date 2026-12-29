@@ -77,6 +77,14 @@ public class AdpfHintHelper {
             int[] nextTids = Arrays.copyOf(registeredTids, registeredTids.length + 1);
             nextTids[registeredTids.length] = tid;
             registeredTids = nextTids;
+            if (session != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                try {
+                    session.setThreads(registeredTids);
+                    return;
+                } catch (Throwable t) {
+                    LimeLog.warning("ADPF setThreads failed, recreating session: " + t.getMessage());
+                }
+            }
             recreateSessionLocked();
         }
     }

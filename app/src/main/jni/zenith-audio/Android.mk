@@ -10,7 +10,8 @@ LOCAL_CPPFLAGS := -std=c++17
 ifeq ($(NDK_DEBUG),1)
 LOCAL_CPPFLAGS += -O1
 else
-LOCAL_CPPFLAGS += -O3
+LOCAL_CPPFLAGS += -O3 -fvisibility=hidden -fvisibility-inlines-hidden -flto=thin
+LOCAL_LDFLAGS += -flto=thin
 endif
 
 LOCAL_SHARED_LIBRARIES := oboe

@@ -3,6 +3,7 @@ package com.limelight.binding.video;
 import android.annotation.TargetApi;
 import android.content.Context;
 import android.graphics.ImageFormat;
+import android.graphics.Rect;
 import android.hardware.HardwareBuffer;
 import android.media.Image;
 import android.media.ImageReader;
@@ -35,11 +36,21 @@ public final class VulkanVideoBridge {
     public static final int WARMUP_TIER_MENU = 1;
     public static final int WARMUP_TIER_URGENT = 2;
 
+    public static final int COLOR_SPACE_AUTO = 0;
+    public static final int COLOR_SPACE_BT601 = 1;
+    public static final int COLOR_SPACE_BT709 = 2;
+
+    public interface OnFallbackListener {
+        void onVulkanFallback(String reason);
+    }
+
     private static final int IMAGE_READER_MAX_IMAGES = 5;
     private static final int MAX_HELD_IMAGES = 2;
+    private static final int MAX_CONSECUTIVE_RENDER_FAILURES = 10;
     private static final String PIPELINE_CACHE_FILENAME = "zenith_vk_pipeline_cache.bin";
 
     private static final Object LIBRARY_LOCK = new Object();
+    private static final Object PROBE_LOCK = new Object();
     private static boolean libraryLoadAttempted = false;
     private static boolean libraryLoaded = false;
     private static Boolean cachedSupported = null;
@@ -55,8 +66,17 @@ public final class VulkanVideoBridge {
     private int pendingResizeW = 0;
     private int pendingResizeH = 0;
     private int currentWarmupTier = WARMUP_TIER_IDLE;
+    private boolean allowFrameDrop = true;
+    private int colorSpaceHint = COLOR_SPACE_AUTO;
+    private boolean fullRangeHint = false;
+    private int consecutiveRenderFailures = 0;
+    private boolean fallbackNotified = false;
+    private volatile OnFallbackListener fallbackListener;
+    private volatile AdpfHintHelper adpfHintHelper;
     private volatile boolean presentationStopped = false;
     private volatile boolean initFailed = false;
+    private volatile float cachedLastGpuMs = -1.0f;
+    private volatile int cachedActiveStatusFlags = 0;
     private volatile VulkanVideoConfig currentConfig;
 
     private static boolean ensureLibraryLoaded() {
@@ -104,50 +124,61 @@ public final class VulkanVideoBridge {
         if (Build.VERSION.SDK_INT < VulkanVideoConfig.MIN_API_LEVEL) {
             return false;
         }
-        synchronized (LIBRARY_LOCK) {
+        synchronized (PROBE_LOCK) {
             if (cachedSupported != null) {
                 return cachedSupported;
             }
-        }
-        if (!ensureLibraryLoaded()) {
-            return false;
-        }
-        boolean supported;
-        try {
-            supported = nativeIsSupported();
-        } catch (Throwable t) {
-            LimeLog.warning("Vulkan presenter probe failed: " + t.getMessage());
-            supported = false;
-        }
-        synchronized (LIBRARY_LOCK) {
+            if (!ensureLibraryLoaded()) {
+                return false;
+            }
+            boolean supported;
+            try {
+                supported = nativeIsSupported();
+            } catch (Throwable t) {
+                LimeLog.warning("Vulkan presenter probe failed: " + t.getMessage());
+                supported = false;
+            }
             cachedSupported = supported;
+            return supported;
         }
-        return supported;
     }
 
     public static String probeGpuName() {
         if (!isSupported()) {
             return null;
         }
-        synchronized (LIBRARY_LOCK) {
+        synchronized (PROBE_LOCK) {
             if (cachedGpuName != null) {
                 return cachedGpuName;
             }
-        }
-        String gpuName = null;
-        try {
-            gpuName = nativeProbeGpuName();
-        } catch (Throwable ignored) {
-        }
-        synchronized (LIBRARY_LOCK) {
+            String gpuName = null;
+            try {
+                gpuName = nativeProbeGpuName();
+            } catch (Throwable ignored) {
+            }
             cachedGpuName = gpuName;
+            return gpuName;
         }
-        return gpuName;
     }
 
     @TargetApi(Build.VERSION_CODES.Q)
     public VulkanVideoBridge(VulkanVideoConfig initialConfig) {
         this.currentConfig = initialConfig;
+        this.cachedActiveStatusFlags = initialConfig != null ? initialConfig.upscalerMode : VulkanVideoConfig.UPSCALER_NONE;
+    }
+
+    public void setFallbackListener(OnFallbackListener listener) {
+        this.fallbackListener = listener;
+    }
+
+    public void setAdpfHintHelper(AdpfHintHelper helper) {
+        this.adpfHintHelper = helper;
+    }
+
+    public boolean start(Context context, Surface displaySurface,
+                         int surfaceW, int surfaceH, int videoW, int videoH) {
+        return start(context, displaySurface, surfaceW, surfaceH, videoW, videoH,
+                true, COLOR_SPACE_AUTO, false);
     }
 
     /**
@@ -157,7 +188,8 @@ public final class VulkanVideoBridge {
      */
     @TargetApi(Build.VERSION_CODES.Q)
     public boolean start(Context context, Surface displaySurface,
-                         int surfaceW, int surfaceH, int videoW, int videoH) {
+                         int surfaceW, int surfaceH, int videoW, int videoH,
+                         boolean allowFrameDrop, int colorSpaceHint, boolean fullRangeHint) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return false;
         }
@@ -180,8 +212,14 @@ public final class VulkanVideoBridge {
                 presenterThread.start();
                 presenterHandler = new Handler(presenterThread.getLooper());
 
+                this.allowFrameDrop = allowFrameDrop;
+                this.colorSpaceHint = colorSpaceHint;
+                this.fullRangeHint = fullRangeHint;
                 presentationStopped = false;
                 initFailed = false;
+                fallbackNotified = false;
+                consecutiveRenderFailures = 0;
+                cachedLastGpuMs = -1.0f;
                 pendingResizeW = 0;
                 pendingResizeH = 0;
 
@@ -199,7 +237,8 @@ public final class VulkanVideoBridge {
                 imageReader.setOnImageAvailableListener(this::onImageAvailable, presenterHandler);
 
                 LimeLog.info("VulkanVideoBridge scheduled async init (" + videoW + "x" + videoH + " -> "
-                        + surfaceW + "x" + surfaceH + ", pipeline=" + currentConfig.formatActivePipelineBadge() + ")");
+                        + surfaceW + "x" + surfaceH + ", pipeline=" + currentConfig.formatActivePipelineBadge()
+                        + ", allowDrop=" + allowFrameDrop + ")");
                 return true;
             } catch (Throwable t) {
                 LimeLog.warning("VulkanVideoBridge setup error: " + t.getMessage());
@@ -213,34 +252,63 @@ public final class VulkanVideoBridge {
                                                    int surfaceW, int surfaceH,
                                                    int videoW, int videoH,
                                                    String cachePath) {
-        synchronized (presenterLock) {
-            if (presentationStopped || nativeHandle != 0L || !displaySurface.isValid()) {
-                return;
-            }
-            VulkanVideoConfig cfg = currentConfig;
-            int w = pendingResizeW > 0 ? pendingResizeW : surfaceW;
-            int h = pendingResizeH > 0 ? pendingResizeH : surfaceH;
-            pendingResizeW = 0;
-            pendingResizeH = 0;
+        AdpfHintHelper helper = adpfHintHelper;
+        if (helper != null) {
+            helper.registerThread(Process.myTid());
+        }
 
-            long handle = nativeCreate(
-                    displaySurface, w, h, videoW, videoH,
-                    cachePath,
-                    cfg.upscalerMode,
-                    cfg.sharpness01,
-                    cfg.debanding,
-                    cfg.fakeHdr,
-                    cfg.stretchVideo);
-            if (handle == 0L) {
-                initFailed = true;
-                LimeLog.warning("Async ZenithVulkanPresenter initialization failed");
+        boolean shouldNotifyFallback = false;
+        synchronized (presenterLock) {
+            if (presentationStopped || nativeHandle != 0L) {
                 return;
             }
-            nativeHandle = handle;
-            if (currentWarmupTier != WARMUP_TIER_IDLE) {
-                nativeSetWarmupTier(nativeHandle, currentWarmupTier);
+            if (!displaySurface.isValid()) {
+                initFailed = true;
+                shouldNotifyFallback = !fallbackNotified;
+                fallbackNotified = true;
+            } else {
+                VulkanVideoConfig cfg = currentConfig;
+                int w = pendingResizeW > 0 ? pendingResizeW : surfaceW;
+                int h = pendingResizeH > 0 ? pendingResizeH : surfaceH;
+                pendingResizeW = 0;
+                pendingResizeH = 0;
+
+                long handle = nativeCreate(
+                        displaySurface, w, h, videoW, videoH,
+                        cachePath,
+                        cfg.upscalerMode,
+                        cfg.sharpness01,
+                        cfg.debanding,
+                        cfg.fakeHdr,
+                        cfg.stretchVideo,
+                        allowFrameDrop,
+                        colorSpaceHint,
+                        fullRangeHint);
+                if (handle == 0L) {
+                    initFailed = true;
+                    shouldNotifyFallback = !fallbackNotified;
+                    fallbackNotified = true;
+                    LimeLog.warning("Async ZenithVulkanPresenter initialization failed");
+                } else {
+                    nativeHandle = handle;
+                    if (currentWarmupTier != WARMUP_TIER_IDLE) {
+                        nativeSetWarmupTier(nativeHandle, currentWarmupTier);
+                    }
+                    applyConfigLocked(currentConfig);
+                    cachedActiveStatusFlags = nativeGetActiveStatusFlags(nativeHandle);
+                }
             }
-            applyConfigLocked(currentConfig);
+        }
+
+        if (shouldNotifyFallback) {
+            notifyFallback("Async Vulkan initialization failed");
+        }
+    }
+
+    private void notifyFallback(String reason) {
+        OnFallbackListener listener = fallbackListener;
+        if (listener != null) {
+            listener.onVulkanFallback(reason);
         }
     }
 
@@ -271,13 +339,25 @@ public final class VulkanVideoBridge {
         if (surfaceW <= 0 || surfaceH <= 0) {
             return;
         }
+        Handler h = presenterHandler;
+        if (h != null && !presentationStopped) {
+            h.post(() -> {
+                synchronized (presenterLock) {
+                    if (presentationStopped) {
+                        return;
+                    }
+                    if (nativeHandle != 0L) {
+                        nativeResize(nativeHandle, surfaceW, surfaceH);
+                    } else {
+                        pendingResizeW = surfaceW;
+                        pendingResizeH = surfaceH;
+                    }
+                }
+            });
+            return;
+        }
         synchronized (presenterLock) {
-            if (presentationStopped) {
-                return;
-            }
-            if (nativeHandle != 0L) {
-                nativeResize(nativeHandle, surfaceW, surfaceH);
-            } else {
+            if (!presentationStopped && nativeHandle == 0L) {
                 pendingResizeW = surfaceW;
                 pendingResizeH = surfaceH;
             }
@@ -289,19 +369,48 @@ public final class VulkanVideoBridge {
             return;
         }
         currentConfig = config;
-        synchronized (presenterLock) {
-            if (nativeHandle != 0L && !presentationStopped) {
-                applyConfigLocked(config);
-            }
+        Handler h = presenterHandler;
+        if (h != null && !presentationStopped) {
+            h.post(() -> {
+                synchronized (presenterLock) {
+                    if (nativeHandle != 0L && !presentationStopped) {
+                        applyConfigLocked(currentConfig);
+                    }
+                }
+            });
+        }
+    }
+
+    public void setColorMetadata(int colorSpaceHint, boolean fullRangeHint) {
+        Handler h = presenterHandler;
+        if (h != null && !presentationStopped) {
+            h.post(() -> {
+                synchronized (presenterLock) {
+                    this.colorSpaceHint = colorSpaceHint;
+                    this.fullRangeHint = fullRangeHint;
+                    if (nativeHandle != 0L && !presentationStopped) {
+                        nativeSetColorMetadata(nativeHandle, colorSpaceHint, fullRangeHint);
+                    }
+                }
+            });
         }
     }
 
     public void setWarmupTier(int tier) {
+        Handler h = presenterHandler;
+        if (h != null && !presentationStopped) {
+            h.post(() -> {
+                synchronized (presenterLock) {
+                    currentWarmupTier = tier;
+                    if (nativeHandle != 0L && !presentationStopped) {
+                        nativeSetWarmupTier(nativeHandle, tier);
+                    }
+                }
+            });
+            return;
+        }
         synchronized (presenterLock) {
             currentWarmupTier = tier;
-            if (nativeHandle != 0L && !presentationStopped) {
-                nativeSetWarmupTier(nativeHandle, tier);
-            }
         }
     }
 
@@ -310,12 +419,32 @@ public final class VulkanVideoBridge {
     }
 
     public float getLastFrameGpuMs() {
-        synchronized (presenterLock) {
-            if (nativeHandle != 0L && !presentationStopped) {
-                return nativeGetLastFrameGpuMs(nativeHandle);
-            }
-            return 0.0f;
+        return presentationStopped || initFailed ? -1.0f : cachedLastGpuMs;
+    }
+
+    public String getRuntimePipelineBadge() {
+        if (initFailed || presentationStopped) {
+            return "Off";
         }
+        int flags = cachedActiveStatusFlags;
+        int activeMode = flags & 0xFF;
+        boolean compiling = (flags & 0x100) != 0;
+        boolean deband = (flags & 0x200) != 0;
+        boolean fakeHdr = (flags & 0x400) != 0;
+
+        StringBuilder sb = new StringBuilder();
+        switch (activeMode) {
+            case VulkanVideoConfig.UPSCALER_SGSR: sb.append("SGSR"); break;
+            case VulkanVideoConfig.UPSCALER_SGSR_HQ: sb.append("SGSR HQ"); break;
+            case VulkanVideoConfig.UPSCALER_FSR1: sb.append("FSR 1"); break;
+            case VulkanVideoConfig.UPSCALER_NIS: sb.append("NIS"); break;
+            case VulkanVideoConfig.UPSCALER_CAS: sb.append("CAS"); break;
+            default: sb.append("Bypass"); break;
+        }
+        if (deband) sb.append(" + Deband");
+        if (fakeHdr) sb.append(" + HDR");
+        if (compiling) sb.append(" …");
+        return sb.toString();
     }
 
     /**
@@ -377,7 +506,7 @@ public final class VulkanVideoBridge {
     private void onImageAvailable(ImageReader reader) {
         Image image;
         try {
-            image = reader.acquireLatestImage();
+            image = allowFrameDrop ? reader.acquireLatestImage() : reader.acquireNextImage();
         } catch (IllegalStateException e) {
             return;
         }
@@ -385,20 +514,30 @@ public final class VulkanVideoBridge {
             return;
         }
 
+        boolean shouldNotifyFallback = false;
         synchronized (presenterLock) {
             if (presentationStopped || initFailed || nativeHandle == 0L) {
                 image.close();
                 return;
             }
 
+            boolean rendered = false;
             HardwareBuffer hb = null;
             try {
                 hb = image.getHardwareBuffer();
-                if (hb == null) {
-                    image.close();
-                    return;
+                if (hb != null) {
+                    Rect crop = image.getCropRect();
+                    int cropL = crop != null ? crop.left : 0;
+                    int cropT = crop != null ? crop.top : 0;
+                    int cropR = crop != null && crop.right > cropL ? crop.right : image.getWidth();
+                    int cropB = crop != null && crop.bottom > cropT ? crop.bottom : image.getHeight();
+                    rendered = nativeRenderFrame(nativeHandle, hb, cropL, cropT, cropR, cropB);
+                    if (rendered) {
+                        consecutiveRenderFailures = 0;
+                        cachedLastGpuMs = nativeGetLastFrameGpuMs(nativeHandle);
+                        cachedActiveStatusFlags = nativeGetActiveStatusFlags(nativeHandle);
+                    }
                 }
-                nativeRenderFrame(nativeHandle, hb, image.getWidth(), image.getHeight());
             } catch (Throwable t) {
                 LimeLog.warning("VulkanVideoBridge renderFrame error: " + t.getMessage());
             } finally {
@@ -407,12 +546,34 @@ public final class VulkanVideoBridge {
                 }
             }
 
-            // Keep the last 2 Images alive in lockstep with kMaxFramesInFlight before returning to ImageReader
-            heldImages.addLast(image);
-            while (heldImages.size() > MAX_HELD_IMAGES) {
-                Image oldest = heldImages.removeFirst();
-                oldest.close();
+            if (!rendered) {
+                // Frame was not submitted to GPU (e.g. OUT_OF_DATE or error): close THIS image
+                // without evicting an in-flight Image still being read by the GPU.
+                image.close();
+                consecutiveRenderFailures++;
+                if (consecutiveRenderFailures >= MAX_CONSECUTIVE_RENDER_FAILURES) {
+                    initFailed = true;
+                    shouldNotifyFallback = !fallbackNotified;
+                    fallbackNotified = true;
+                    LimeLog.warning("VulkanVideoBridge exceeded max consecutive render failures ("
+                            + consecutiveRenderFailures + "); falling back to direct SurfaceView");
+                }
+                if (!shouldNotifyFallback) {
+                    return;
+                }
+            } else {
+                // Keep the last 2 Images alive in lockstep with kMaxFramesInFlight before returning to ImageReader
+                heldImages.addLast(image);
+                while (heldImages.size() > MAX_HELD_IMAGES) {
+                    Image oldest = heldImages.removeFirst();
+                    oldest.close();
+                }
+                return;
             }
+        }
+
+        if (shouldNotifyFallback) {
+            notifyFallback("Persistent Vulkan renderFrame failure");
         }
     }
 
@@ -460,13 +621,17 @@ public final class VulkanVideoBridge {
     private static native long nativeCreate(Surface surface, int surfaceW, int surfaceH,
                                             int videoW, int videoH, String pipelineCachePath,
                                             int upscalerMode, float sharpness01,
-                                            boolean debanding, boolean fakeHdr, boolean stretchVideo);
+                                            boolean debanding, boolean fakeHdr, boolean stretchVideo,
+                                            boolean allowFrameDrop, int colorSpaceHint, boolean fullRangeHint);
     private static native void nativeResize(long handle, int surfaceW, int surfaceH);
     private static native void nativeSetConfig(long handle, int upscalerMode, float sharpness01,
                                                boolean debanding, boolean fakeHdr, boolean stretchVideo,
                                                float brightness, float contrast, float gamma, float saturation);
+    private static native void nativeSetColorMetadata(long handle, int colorSpaceHint, boolean fullRangeHint);
     private static native void nativeSetWarmupTier(long handle, int tier);
-    private static native boolean nativeRenderFrame(long handle, HardwareBuffer hardwareBuffer, int srcW, int srcH);
+    private static native boolean nativeRenderFrame(long handle, HardwareBuffer hardwareBuffer,
+                                                    int cropLeft, int cropTop, int cropRight, int cropBottom);
     private static native float nativeGetLastFrameGpuMs(long handle);
+    private static native int nativeGetActiveStatusFlags(long handle);
     private static native void nativeDestroy(long handle);
 }

@@ -271,14 +271,14 @@ public class MediaCodecHelper {
             return null;
         }
 
-        Pattern modelNumberPattern = Pattern.compile("(.*)([0-9]{3})(.*)");
+        Pattern modelNumberPattern = Pattern.compile("adreno[^0-9]*([0-9]{3})");
 
         Matcher matcher = modelNumberPattern.matcher(glRenderer);
-        if (!matcher.matches()) {
+        if (!matcher.find()) {
             return null;
         }
 
-        String modelNumber = matcher.group(2);
+        String modelNumber = matcher.group(1);
         LimeLog.info("Found Adreno GPU: "+modelNumber);
         return modelNumber;
     }
@@ -544,23 +544,36 @@ public class MediaCodecHelper {
         if (supportsAndroidRLowLatency) {
             if (tryNumber == 0) {
                 videoFormat.setInteger("low-latency", 1);
-                videoFormat.setInteger(MediaFormat.KEY_PRIORITY, 0);
                 if (MediaCodecHelper.decoderSupportsMaxOperatingRate(decoderName)) {
+                    // Never combine KEY_PRIORITY=0 with KEY_OPERATING_RATE=Short.MAX_VALUE on Qualcomm:
+                    // realtime priority enforces strict macroblock budgets and causes configure()/runtime failures.
                     videoFormat.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE);
                 } else if (isDecoderInList(mediatekDecoderPrefixes, decoderName)) {
-                    videoFormat.setInteger("vdec-lowlatency", 1);
+                    videoFormat.setInteger(MediaFormat.KEY_PRIORITY, 0);
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         videoFormat.setInteger("vendor.mtk.ext.vdec.lowlatency.enable", 1);
+                    } else {
+                        videoFormat.setInteger("vdec-lowlatency", 1);
                     }
+                } else {
+                    videoFormat.setInteger(MediaFormat.KEY_PRIORITY, 0);
                 }
                 return true;
             }
             if (tryNumber == 1) {
                 videoFormat.setInteger("low-latency", 1);
                 videoFormat.setInteger(MediaFormat.KEY_PRIORITY, 0);
+                if (isDecoderInList(mediatekDecoderPrefixes, decoderName)) {
+                    videoFormat.setInteger("vdec-lowlatency", 1);
+                }
                 return true;
             }
             if (tryNumber == 2) {
+                videoFormat.setInteger("low-latency", 1);
+                videoFormat.setInteger(MediaFormat.KEY_PRIORITY, 0);
+                return true;
+            }
+            if (tryNumber == 3) {
                 videoFormat.setInteger("low-latency", 1);
                 return true;
             }

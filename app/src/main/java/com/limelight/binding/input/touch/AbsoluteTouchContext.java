@@ -48,9 +48,11 @@ public class AbsoluteTouchContext implements TouchContext {
     private final View targetView;
     private final Handler handler;
 
+    private boolean leftButtonUpPending = false;
     private final Runnable leftButtonUpRunnable = new Runnable() {
         @Override
         public void run() {
+            leftButtonUpPending = false;
             conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
         }
     };
@@ -140,11 +142,16 @@ public class AbsoluteTouchContext implements TouchContext {
                 // If we get here, this means that the tap completed within the touch down
                 // deadzone time. We'll need to send the touch down and up events now at the
                 // original touch down position.
+                if (leftButtonUpPending) {
+                    handler.removeCallbacks(leftButtonUpRunnable);
+                    leftButtonUpPending = false;
+                    conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
+                }
                 tapConfirmed();
 
                 // Release the left mouse button in 100ms to allow for apps that use polling
                 // to detect mouse button presses.
-                handler.removeCallbacks(leftButtonUpRunnable);
+                leftButtonUpPending = true;
                 handler.postDelayed(leftButtonUpRunnable, 100);
             }
         }

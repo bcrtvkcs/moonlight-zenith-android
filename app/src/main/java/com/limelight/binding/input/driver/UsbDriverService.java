@@ -36,29 +36,33 @@ public class UsbDriverService extends Service implements UsbDriverListener {
     private final UsbEventReceiver receiver = new UsbEventReceiver();
     private final UsbDriverBinder binder = new UsbDriverBinder();
 
+    private final Object controllersLock = new Object();
     private final ArrayList<AbstractController> controllers = new ArrayList<>();
 
-    private UsbDriverListener listener;
-    private UsbDriverStateListener stateListener;
+    private volatile UsbDriverListener listener;
+    private volatile UsbDriverStateListener stateListener;
     private int nextDeviceId;
 
     @Override
     public void reportControllerState(int controllerId, int buttonFlags, float leftStickX, float leftStickY,
                                       float rightStickX, float rightStickY, float leftTrigger, float rightTrigger) {
-        // Call through to the client's listener
-        if (listener != null) {
-            listener.reportControllerState(controllerId, buttonFlags, leftStickX, leftStickY, rightStickX, rightStickY, leftTrigger, rightTrigger);
+        UsbDriverListener activeListener = listener;
+        if (activeListener != null) {
+            activeListener.reportControllerState(controllerId, buttonFlags, leftStickX, leftStickY, rightStickX, rightStickY, leftTrigger, rightTrigger);
         }
     }
 
     @Override
     public void deviceRemoved(AbstractController controller) {
-        // Remove the the controller from our list (if not removed already)
-        controllers.remove(controller);
+        // Remove the controller from our list (if not removed already)
+        synchronized (controllersLock) {
+            controllers.remove(controller);
+        }
 
         // Call through to the client's listener
-        if (listener != null) {
-            listener.deviceRemoved(controller);
+        UsbDriverListener activeListener = listener;
+        if (activeListener != null) {
+            activeListener.deviceRemoved(controller);
         }
     }
 
@@ -206,7 +210,9 @@ public class UsbDriverService extends Service implements UsbDriverListener {
             }
 
             // Add this controller to the list
-            controllers.add(controller);
+            synchronized (controllersLock) {
+                controllers.add(controller);
+            }
         }
     }
 
@@ -319,10 +325,14 @@ public class UsbDriverService extends Service implements UsbDriverListener {
         // Stop the attachment receiver
         unregisterReceiver(receiver);
 
-        // Stop all controllers
-        while (controllers.size() > 0) {
-            // Stop and remove the controller
-            controllers.remove(0).stop();
+        // Stop all controllers outside the lock after draining the list
+        ArrayList<AbstractController> toStop;
+        synchronized (controllersLock) {
+            toStop = new ArrayList<>(controllers);
+            controllers.clear();
+        }
+        for (AbstractController controller : toStop) {
+            controller.stop();
         }
     }
 

@@ -72,7 +72,8 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
     private PcGridAdapter pcGridAdapter;
     private ShortcutHelper shortcutHelper;
     private ComputerManagerService.ComputerManagerBinder managerBinder;
-    private boolean freezeUpdates, runningPolling, inForeground, completeOnCreateCalled;
+    private boolean serviceBound = false;
+    private volatile boolean freezeUpdates, runningPolling, inForeground, completeOnCreateCalled;
     private boolean isGlassUi;
     private PcViewGlassController glassController;
     private final Object pairingLock = new Object();
@@ -284,6 +285,9 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
+                            if (isFinishing() || isDestroyed()) {
+                                return;
+                            }
                             completeOnCreate();
                         }
                     });
@@ -313,7 +317,7 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
         UiHelper.setLocale(this);
 
         // Bind to the computer manager service
-        bindService(new Intent(PcView.this, ComputerManagerService.class), serviceConnection,
+        serviceBound = bindService(new Intent(PcView.this, ComputerManagerService.class), serviceConnection,
                 Service.BIND_AUTO_CREATE);
 
         pcGridAdapter = new PcGridAdapter(this, PreferenceConfiguration.readPreferences(this));
@@ -372,8 +376,12 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
 
         cancelActivePairing();
 
-        if (managerBinder != null) {
-            unbindService(serviceConnection);
+        if (serviceBound) {
+            serviceBound = false;
+            try {
+                unbindService(serviceConnection);
+            } catch (IllegalArgumentException ignored) {
+            }
         }
     }
 
@@ -829,10 +837,11 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
                             message = null;
                             success = true;
 
-                            // Pin this certificate for later HTTPS use (null for CA-trusted hosts)
+                            // Pin this certificate for later HTTPS use (null for CA-trusted hosts) and persist immediately
                             ComputerDetails managedComputer = managerBinder.getComputer(computer.uuid);
                             if (managedComputer != null) {
                                 managedComputer.serverCert = pm.getPairedCert();
+                                managerBinder.persistComputer(managedComputer);
                             }
 
                             // Invalidate reachability information after pairing to force

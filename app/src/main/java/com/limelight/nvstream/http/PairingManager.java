@@ -233,6 +233,11 @@ public class PairingManager {
         if (e == null) {
             return false;
         }
+        // Sunshine/Apollo returns HTTP 400 (often with generic status phrase "Bad Request") when a
+        // previous pairing session for this uniqueid is still stuck on the host during getservercert.
+        if (e.getErrorCode() == 400) {
+            return true;
+        }
         String msg = e.getErrorMessage();
         if (msg == null) {
             return false;

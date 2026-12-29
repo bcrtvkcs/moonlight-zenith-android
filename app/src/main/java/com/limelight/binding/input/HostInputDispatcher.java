@@ -163,8 +163,10 @@ public class HostInputDispatcher {
                 drainTask.cancel(false);
                 drainTask = null;
             }
-            if (syntheticShiftDown && transport.isReady()) {
-                transport.sendKeyboardInput(VK_LSHIFT_GFE, KEY_UP, (byte) 0, (byte) 0);
+            if (syntheticShiftDown) {
+                if (transport.isReady()) {
+                    transport.sendKeyboardInput(VK_LSHIFT_GFE, KEY_UP, (byte) 0, (byte) 0);
+                }
                 syntheticShiftDown = false;
             }
         }
@@ -186,8 +188,8 @@ public class HostInputDispatcher {
                 return;
             }
 
-            long now = System.currentTimeMillis();
-            if (now - burstWindowStartMs >= FAST_WINDOW_MS) {
+            long now = System.nanoTime() / 1_000_000L;
+            if (now - burstWindowStartMs >= FAST_WINDOW_MS || now < burstWindowStartMs) {
                 burstWindowStartMs = now;
                 packetsInCurrentWindow = 0;
             }
@@ -229,7 +231,7 @@ public class HostInputDispatcher {
             }
 
             int sent = 0;
-            while (!queue.isEmpty() && sent < DRAIN_BATCH_PACKETS) {
+            while (!queue.isEmpty() && sent < fastBurstPackets) {
                 Op op = queue.peekFirst();
                 int res = dispatchSingle(op);
                 if (res == RESULT_OK) {

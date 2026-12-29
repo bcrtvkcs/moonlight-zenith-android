@@ -576,6 +576,10 @@ public class PreferenceConfiguration {
                 .remove(ENABLE_HDR_PREF_STRING)
                 .remove(UNLOCK_FPS_STRING)
                 .remove(FULL_RANGE_PREF_STRING)
+                .remove(ASYNC_VIDEO_DECODER_PREF_STRING)
+                .remove(VIDEO_UPSCALER_PREF_STRING)
+                .remove(VIDEO_DEBANDING_PREF_STRING)
+                .remove(VIDEO_FAKE_HDR_PREF_STRING)
                 .apply();
     }
 

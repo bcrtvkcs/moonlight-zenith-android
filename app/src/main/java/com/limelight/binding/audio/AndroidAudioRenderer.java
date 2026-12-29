@@ -3,6 +3,8 @@ package com.limelight.binding.audio;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
@@ -17,13 +19,78 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     private final Context context;
     private final boolean enableAudioFx;
+    private final Object trackLock = new Object();
 
     private AudioTrack track;
     private volatile boolean bluetoothRouteActive;
+    private int savedChannelCount;
+    private int savedChannelConfig;
+    private int savedSampleRate;
+    private int savedSamplesPerFrame;
+    private AudioManager audioManager;
+    private AudioDeviceCallback audioDeviceCallback;
 
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
-        this.context = context;
+        this.context = context != null ? context.getApplicationContext() : null;
         this.enableAudioFx = enableAudioFx;
+    }
+
+    private void registerRouteMonitor() {
+        if (context == null || audioDeviceCallback != null) {
+            return;
+        }
+        audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        if (audioManager == null) {
+            return;
+        }
+        audioDeviceCallback = new AudioDeviceCallback() {
+            @Override
+            public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
+                refreshBluetoothRoute();
+            }
+
+            @Override
+            public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
+                refreshBluetoothRoute();
+            }
+        };
+        try {
+            audioManager.registerAudioDeviceCallback(audioDeviceCallback, null);
+        } catch (Throwable ignored) {
+            audioDeviceCallback = null;
+        }
+    }
+
+    private void unregisterRouteMonitor() {
+        if (audioManager != null && audioDeviceCallback != null) {
+            try {
+                audioManager.unregisterAudioDeviceCallback(audioDeviceCallback);
+            } catch (Throwable ignored) {
+            }
+        }
+        audioDeviceCallback = null;
+    }
+
+    private void refreshBluetoothRoute() {
+        boolean isBt = AudioRouteHelper.isBluetoothOutputActive(context);
+        if (isBt == bluetoothRouteActive) {
+            return;
+        }
+        bluetoothRouteActive = isBt;
+        synchronized (trackLock) {
+            if (track == null || savedSampleRate <= 0) {
+                return;
+            }
+            AudioTrack oldTrack = track;
+            track = null;
+            try {
+                oldTrack.pause();
+                oldTrack.flush();
+                oldTrack.release();
+            } catch (Exception ignored) {
+            }
+            openTrackLocked(savedChannelCount, savedChannelConfig, savedSampleRate, savedSamplesPerFrame);
+        }
     }
 
     private AudioTrack createAudioTrack(int channelConfig, int sampleRate, int bufferSize, boolean lowLatency) {
@@ -94,26 +161,33 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
         LimeLog.info("Audio channel config: "+String.format("0x%X", channelConfig));
 
-        bytesPerFrame = audioConfiguration.channelCount * samplesPerFrame * 2;
-        bluetoothRouteActive = AudioRouteHelper.isBluetoothOutputActive(context);
+        this.savedChannelCount = audioConfiguration.channelCount;
+        this.savedChannelConfig = channelConfig;
+        this.savedSampleRate = sampleRate;
+        this.savedSamplesPerFrame = samplesPerFrame;
+        this.bluetoothRouteActive = AudioRouteHelper.isBluetoothOutputActive(context);
 
-        // We're not supposed to request less than the minimum
-        // buffer size for our buffer, but it appears that we can
-        // do this on many devices and it lowers audio latency.
-        // We'll try the small buffer size first and if it fails,
-        // use the recommended larger buffer size.
+        synchronized (trackLock) {
+            int res = openTrackLocked(savedChannelCount, savedChannelConfig, savedSampleRate, savedSamplesPerFrame);
+            if (res != 0) {
+                return res;
+            }
+        }
+
+        registerRouteMonitor();
+        return 0;
+    }
+
+    private int openTrackLocked(int channelCount, int channelConfig, int sampleRate, int samplesPerFrame) {
+        int bytesPerPacket = channelCount * samplesPerFrame * 2;
+        int bytesPerSecond = sampleRate * channelCount * 2;
+
         // On Bluetooth A2DP / BLE Audio routes, skip low-latency and tiny 2-frame
-        // buffers to avoid periodic wireless buffer underruns.
-
+        // buffers to avoid periodic wireless buffer underruns. Compute the BT floor
+        // from sample rate (~80 ms) rather than bytesPerPacket * 16 (which scales to 320 ms on 20 ms packets).
         for (int i = 0; i < 4; i++) {
             boolean lowLatency;
             int bufferSize;
-
-            // We will try:
-            // 1) Small buffer, low latency mode
-            // 2) Large buffer, low latency mode
-            // 3) Small buffer, standard mode
-            // 4) Large buffer, standard mode
 
             switch (i) {
                 case 0:
@@ -125,7 +199,6 @@ public class AndroidAudioRenderer implements AudioRenderer {
                     lowLatency = false;
                     break;
                 default:
-                    // Unreachable
                     throw new IllegalStateException();
             }
 
@@ -136,37 +209,32 @@ public class AndroidAudioRenderer implements AudioRenderer {
             switch (i) {
                 case 0:
                 case 2:
-                    bufferSize = bytesPerFrame * 2;
+                    bufferSize = bytesPerPacket * 2;
                     break;
 
                 case 1:
                 case 3:
-                    // Try the larger buffer size
                     int minBuf = AudioTrack.getMinBufferSize(sampleRate,
                             channelConfig,
                             AudioFormat.ENCODING_PCM_16BIT);
                     if (bluetoothRouteActive) {
-                        int btFloor = Math.max(minBuf * 2, bytesPerFrame * 16);
-                        bufferSize = Math.max(minBuf, btFloor);
+                        int btFloor80Ms = (int) ((bytesPerSecond * 80L) / 1000L);
+                        bufferSize = Math.max(minBuf * 2, btFloor80Ms);
                     } else {
-                        bufferSize = Math.max(minBuf, bytesPerFrame * 2);
+                        bufferSize = Math.max(minBuf, bytesPerPacket * 2);
                     }
 
-                    // Round to next frame
-                    bufferSize = (((bufferSize + (bytesPerFrame - 1)) / bytesPerFrame) * bytesPerFrame);
+                    // Round to next packet boundary
+                    bufferSize = (((bufferSize + (bytesPerPacket - 1)) / bytesPerPacket) * bytesPerPacket);
                     break;
                 default:
-                    // Unreachable
                     throw new IllegalStateException();
             }
 
-            // Skip low latency options if hardware sample rate doesn't match the content
             if (AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC) != sampleRate && lowLatency) {
                 continue;
             }
 
-            // Skip low latency options when using audio effects, since low latency mode
-            // precludes the use of the audio effect pipeline (as of Android 13).
             if (enableAudioFx && lowLatency) {
                 continue;
             }
@@ -175,11 +243,9 @@ public class AndroidAudioRenderer implements AudioRenderer {
                 track = createAudioTrack(channelConfig, sampleRate, bufferSize, lowLatency);
                 track.play();
 
-                // Successfully created working AudioTrack. We're done here.
-                LimeLog.info("Audio track configuration: "+bufferSize+" "+lowLatency);
+                LimeLog.info("Audio track configuration: " + bufferSize + " lowLatency=" + lowLatency + " bt=" + bluetoothRouteActive);
                 break;
             } catch (Exception e) {
-                // Try to release the AudioTrack if we got far enough
                 e.printStackTrace();
                 try {
                     if (track != null) {
@@ -190,23 +256,23 @@ public class AndroidAudioRenderer implements AudioRenderer {
             }
         }
 
-        if (track == null) {
-            // Couldn't create any audio track for playback
-            return -2;
-        }
-
-        return 0;
+        return track != null ? 0 : -2;
     }
 
     @Override
     public void playDecodedAudio(short[] audioData) {
-        // Bound pending queue duration (40 ms on low-latency wired/speaker, 120 ms on Bluetooth A2DP)
+        if (audioData == null || audioData.length == 0) {
+            return;
+        }
         int pendingLimitMs = bluetoothRouteActive ? 120 : 40;
         if (MoonBridge.getPendingAudioDuration() < pendingLimitMs) {
-            // This will block until the write is completed. That can cause a backlog
-            // of pending audio data, so we do the above check to be able to bound
-            // latency in that situation.
-            track.write(audioData, 0, audioData.length);
+            synchronized (trackLock) {
+                if (track != null) {
+                    // Use API 23 WRITE_NON_BLOCKING so a stalled AudioTrack HAL never blocks
+                    // SwitchableAudioRenderer's lifecycle lock or UI toggles.
+                    track.write(audioData, 0, audioData.length, AudioTrack.WRITE_NON_BLOCKING);
+                }
+            }
         }
         else {
             LimeLog.info("Too much pending audio data: " + MoonBridge.getPendingAudioDuration() +" ms");
@@ -215,10 +281,15 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void start() {
-        if (enableAudioFx) {
-            // Open an audio effect control session to allow equalizers to apply audio effects
+        int sessionId = -1;
+        synchronized (trackLock) {
+            if (track != null) {
+                sessionId = track.getAudioSessionId();
+            }
+        }
+        if (enableAudioFx && context != null && sessionId > 0) {
             Intent i = new Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);
-            i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, track.getAudioSessionId());
+            i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId);
             i.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.getPackageName());
             i.putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_GAME);
             context.sendBroadcast(i);
@@ -227,10 +298,15 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void stop() {
-        if (enableAudioFx) {
-            // Close our audio effect control session when we're stopping
+        int sessionId = -1;
+        synchronized (trackLock) {
+            if (track != null) {
+                sessionId = track.getAudioSessionId();
+            }
+        }
+        if (enableAudioFx && context != null && sessionId > 0) {
             Intent i = new Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
-            i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, track.getAudioSessionId());
+            i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId);
             i.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.getPackageName());
             context.sendBroadcast(i);
         }
@@ -238,10 +314,17 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void cleanup() {
-        // Immediately drop all pending data
-        track.pause();
-        track.flush();
-
-        track.release();
+        unregisterRouteMonitor();
+        synchronized (trackLock) {
+            if (track != null) {
+                try {
+                    track.pause();
+                    track.flush();
+                } catch (Exception ignored) {
+                }
+                track.release();
+                track = null;
+            }
+        }
     }
 }

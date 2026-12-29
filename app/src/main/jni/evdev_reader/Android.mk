@@ -10,6 +10,9 @@ ifeq (root,$(PRODUCT_FLAVOR))
     include $(CLEAR_VARS)
     LOCAL_MODULE    := evdev_reader
     LOCAL_SRC_FILES := evdev_reader.c
+    ifneq ($(NDK_DEBUG),1)
+    LOCAL_CFLAGS    += -O3
+    endif
     LOCAL_LDLIBS    := -llog
 
 

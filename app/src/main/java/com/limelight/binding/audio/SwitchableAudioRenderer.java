@@ -136,6 +136,7 @@ public class SwitchableAudioRenderer implements AudioRenderer {
                             delegate.start();
                         }
                     } else {
+                        this.clientAudioEnabled = false;
                         LimeLog.warning("SwitchableAudioRenderer: failed to enable client audio (err=" + err + ")");
                     }
                 }

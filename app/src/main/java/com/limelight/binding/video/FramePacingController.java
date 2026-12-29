@@ -13,11 +13,11 @@ import com.limelight.preferences.PreferenceConfiguration;
 final class FramePacingController {
 
     static final double EWMA_ALPHA = 0.15;
-    static final long MAX_WARP_LEAD_NS = 2_000_000L; // 2.0 ms max lead window
+    static final long MAX_WARP_BACKSHIFT_NS = 2_000_000L; // 2.0 ms max past-shift for immediate VSync latch
 
     static final class Decision {
-        final boolean renderImmediate;
-        final long presentationTimeNs;
+        boolean renderImmediate;
+        long presentationTimeNs;
 
         Decision(boolean renderImmediate, long presentationTimeNs) {
             this.renderImmediate = renderImmediate;
@@ -25,6 +25,7 @@ final class FramePacingController {
         }
     }
 
+    private final Decision reusableDecision = new Decision(false, 0L);
     private long framePeriodNs;
     private long lastArrivalNs = 0L;
     private double ewmaDecodeNs = 0.0;
@@ -49,18 +50,26 @@ final class FramePacingController {
         hasJitterSample = false;
     }
 
+    private Decision setDecision(boolean renderImmediate, long presentationTimeNs) {
+        reusableDecision.renderImmediate = renderImmediate;
+        reusableDecision.presentationTimeNs = presentationTimeNs;
+        return reusableDecision;
+    }
+
     synchronized Decision decide(int pacingMode, long nowNs, long decodeDurationNs, int droppedBacklogCount) {
         if (pacingMode == PreferenceConfiguration.FRAME_PACING_RAW) {
-            return new Decision(true, 0L);
+            // Pass a monotonic timestamp slightly in the past (NEVER releaseOutputBuffer(idx, true),
+            // which disables SurfaceFlinger duplicate-frame dropping and degrades into FIFO queueing).
+            return setDecision(true, Math.max(1L, nowNs - 1_000_000L));
         }
 
         if (pacingMode == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ||
                 pacingMode == PreferenceConfiguration.FRAME_PACING_CAP_FPS) {
-            return new Decision(false, 0L);
+            return setDecision(false, 0L);
         }
 
         if (pacingMode != PreferenceConfiguration.FRAME_PACING_ULTRA_LOW_LATENCY) {
-            return new Decision(false, nowNs);
+            return setDecision(false, nowNs);
         }
 
         // Update EWMA decode time (ignore negative / >200 ms outliers)
@@ -89,17 +98,17 @@ final class FramePacingController {
         lastArrivalNs = nowNs;
 
         // If stale frames were drained or decode+jitter approaches 75% of the frame budget,
-        // warp immediately to eliminate queued latency on the very next scanout.
+        // warp immediately with a past-shifted timestamp (preserving SurfaceFlinger duplicate-frame drop).
         long budgetThresholdNs = (framePeriodNs * 3L) / 4L;
         if (droppedBacklogCount > 0 || (ewmaDecodeNs + ewmaJitterNs) >= budgetThresholdNs) {
-            return new Decision(true, 0L);
+            return setDecision(true, Math.max(1L, nowNs - MAX_WARP_BACKSHIFT_NS));
         }
 
-        // Steady low-jitter stream: apply a tiny adaptive Warp lead (0..2 ms) so SurfaceFlinger
-        // latches consistently without slipping a full VSync period.
-        long maxLead = Math.min(MAX_WARP_LEAD_NS, framePeriodNs / 8L);
-        long adaptiveLead = Math.min(maxLead, (long) (ewmaJitterNs * 0.5));
-        return new Decision(false, nowNs + Math.max(0L, adaptiveLead));
+        // Steady low-jitter stream: apply a tiny adaptive past-shift (0..2 ms) so SurfaceFlinger
+        // latches on the very next VSync without ever pushing desiredPresentTime into the future.
+        long maxShift = Math.min(MAX_WARP_BACKSHIFT_NS, framePeriodNs / 8L);
+        long adaptiveBackshift = Math.min(maxShift, (long) (ewmaJitterNs * 0.5));
+        return setDecision(false, Math.max(1L, nowNs - Math.max(0L, adaptiveBackshift)));
     }
 
     synchronized long getEwmaDecodeNs() {

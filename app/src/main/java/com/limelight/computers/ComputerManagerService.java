@@ -156,14 +156,15 @@ public class ComputerManagerService extends Service {
     private IdentityManager idManager;
     private LimelightCryptoProvider cryptoProvider;
     private final LinkedList<PollingTuple> pollingTuples = new LinkedList<>();
-    private ComputerManagerListener listener = null;
+    private volatile ComputerManagerListener listener = null;
     private final AtomicInteger activePolls = new AtomicInteger(0);
-    private boolean pollingActive = false;
+    private volatile boolean pollingActive = false;
     private final Lock defaultNetworkLock = new ReentrantLock();
 
     private ConnectivityManager.NetworkCallback networkCallback;
 
-    private DiscoveryService.DiscoveryBinder discoveryBinder;
+    private volatile DiscoveryService.DiscoveryBinder discoveryBinder;
+    private boolean discoveryServiceBound = false;
     private final ServiceConnection discoveryServiceConnection = new ServiceConnection() {
         public void onServiceConnected(ComponentName className, IBinder binder) {
             synchronized (discoveryServiceConnection) {
@@ -230,8 +231,9 @@ public class ComputerManagerService extends Service {
             dbManager.updateComputer(existingComputer);
         }
 
-        if (listener != null) {
-            listener.notifyComputerUpdated(details);
+        ComputerManagerListener activeListener = listener;
+        if (activeListener != null) {
+            activeListener.notifyComputerUpdated(details);
         }
 
         releaseLocalDatabaseReference();
@@ -279,7 +281,10 @@ public class ComputerManagerService extends Service {
             ComputerManagerService.this.listener = listener;
 
             // Start mDNS autodiscovery too
-            discoveryBinder.startDiscovery(MDNS_QUERY_PERIOD_MS);
+            DiscoveryService.DiscoveryBinder localDiscovery = discoveryBinder;
+            if (localDiscovery != null) {
+                localDiscovery.startDiscovery(MDNS_QUERY_PERIOD_MS);
+            }
 
             synchronized (pollingTuples) {
                 for (PollingTuple tuple : pollingTuples) {
@@ -392,6 +397,20 @@ public class ComputerManagerService extends Service {
                 synchronized (targetTuple.networkLock) {
                     targetTuple.computer.state = ComputerDetails.State.UNKNOWN;
                 }
+            }
+        }
+
+        public void persistComputer(ComputerDetails details) {
+            if (details == null || details.uuid == null) {
+                return;
+            }
+            if (!getLocalDatabaseReference()) {
+                return;
+            }
+            try {
+                dbManager.updateComputer(details);
+            } finally {
+                releaseLocalDatabaseReference();
             }
         }
     }
@@ -826,12 +845,15 @@ public class ComputerManagerService extends Service {
     }
 
     private boolean getLocalDatabaseReference() {
-        if (dbRefCount.get() == 0) {
-            return false;
+        while (true) {
+            int current = dbRefCount.get();
+            if (current <= 0) {
+                return false;
+            }
+            if (dbRefCount.compareAndSet(current, current + 1)) {
+                return true;
+            }
         }
-
-        dbRefCount.incrementAndGet();
-        return true;
     }
 
     private void releaseLocalDatabaseReference() {
@@ -1095,7 +1117,7 @@ public class ComputerManagerService extends Service {
     @Override
     public void onCreate() {
         // Bind to the discovery service
-        bindService(new Intent(this, DiscoveryService.class),
+        discoveryServiceBound = bindService(new Intent(this, DiscoveryService.class),
                 discoveryServiceConnection, Service.BIND_AUTO_CREATE);
 
         // Lookup or generate this device's UID
@@ -1190,9 +1212,12 @@ public class ComputerManagerService extends Service {
             connMgr.unregisterNetworkCallback(networkCallback);
         }
 
-        if (discoveryBinder != null) {
-            // Unbind from the discovery service
-            unbindService(discoveryServiceConnection);
+        if (discoveryServiceBound) {
+            discoveryServiceBound = false;
+            try {
+                unbindService(discoveryServiceConnection);
+            } catch (IllegalArgumentException ignored) {
+            }
         }
 
         // FIXME: Should await termination here but we have timeout issues in HttpURLConnection

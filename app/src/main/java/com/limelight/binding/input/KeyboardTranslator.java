@@ -139,23 +139,18 @@ public class KeyboardTranslator implements InputManager.InputDeviceListener {
     public short translate(int keycode, int deviceId) {
         int translated;
 
-        // If a device ID was provided, look up the keyboard mapping
-        /* * [MODİFİKASYON 1: Android 13 QWERTY normalizasyonunu kapatmak için bu blok yoruma alındı.
-         * Böylece Türkçe klavye dahil cihazın kendi fiziksel tuş dizilimi ham olarak gidecek.] 
-         */
-        /*
+        // If a device ID was provided, look up the keyboard mapping (Android 13+ physical layout normalization)
         if (deviceId >= 0) {
             KeyboardMapping mapping = keyboardMappings.get(deviceId);
             if (mapping != null) {
                 // Try to map this device-specific keycode onto a QWERTY layout.
-                // GFE assumes incoming keycodes are from a QWERTY keyboard.
+                // GFE/Sunshine assumes incoming normalized keycodes are from a QWERTY physical position.
                 int qwertyKeyCode = mapping.getQwertyKeyCodeForDeviceKeyCode(keycode);
                 if (qwertyKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
                     keycode = qwertyKeyCode;
                 }
             }
         }
-        */
         
         // This is a poor man's mapping between Android key codes
         // and Windows VK_* codes. For all defined VK_ codes, see:
@@ -187,8 +182,8 @@ public class KeyboardTranslator implements InputManager.InputDeviceListener {
                 break;
 
             case KeyEvent.KEYCODE_ALT_RIGHT:
-                // [MODİFİKASYON 2: Linux/Sunshine AltGr uyumluluğu için 0xA5 yerine VK_OEM_AX (0xE1) yapıldı]
-                translated = 0xE1;
+                // Standard VK_RMENU (0xA5) for both Windows & Linux Sunshine AltGr
+                translated = 0xA5;
                 break;
                 
             case KeyEvent.KEYCODE_BACKSLASH:

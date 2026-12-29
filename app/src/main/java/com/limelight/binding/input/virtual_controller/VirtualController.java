@@ -103,6 +103,16 @@ public class VirtualController {
     }
 
     public void hide() {
+        // Clear any held button/stick state before hiding so virtual inputs never remain stuck
+        inputContext.inputMap = 0;
+        inputContext.leftTrigger = 0;
+        inputContext.rightTrigger = 0;
+        inputContext.leftStickX = 0;
+        inputContext.leftStickY = 0;
+        inputContext.rightStickX = 0;
+        inputContext.rightStickY = 0;
+        sendControllerInputContext();
+
         for (VirtualControllerElement element : elements) {
             element.setVisibility(View.INVISIBLE);
         }

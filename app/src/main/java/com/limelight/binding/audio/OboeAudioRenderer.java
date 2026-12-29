@@ -12,6 +12,10 @@ import com.limelight.LimeLog;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+
 /**
  * Native low-latency audio renderer backed by Google Oboe (AAudio MMAP / Exclusive with
  * OpenSL ES fallback, LatencyTuner, Bluetooth A2DP jitter-tolerant mode, and automatic
@@ -24,12 +28,20 @@ public class OboeAudioRenderer implements AudioRenderer {
 
     private final Context context;
     private final boolean enableAudioFx;
+    private final ReentrantReadWriteLock handleLock = new ReentrantReadWriteLock();
+    private final ExecutorService routeExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "OboeRouteSwitch");
+        t.setDaemon(true);
+        return t;
+    });
 
     private volatile long nativeHandle = 0L;
     private volatile boolean bluetoothRouteActive = false;
+    private volatile boolean audioFxSessionOpen = false;
     private int audioSessionId = -1;
     private AudioManager audioManager;
     private AudioDeviceCallback audioDeviceCallback;
+    private Object communicationDeviceListener;
 
     public OboeAudioRenderer(Context context, boolean enableAudioFx) {
         this.context = context != null ? context.getApplicationContext() : null;
@@ -94,6 +106,14 @@ public class OboeAudioRenderer implements AudioRenderer {
             LimeLog.warning("Failed to register AudioDeviceCallback: " + t.getMessage());
             audioDeviceCallback = null;
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && communicationDeviceListener == null) {
+            try {
+                AudioManager.OnCommunicationDeviceChangedListener listener = device -> refreshBluetoothRouteAsync();
+                audioManager.addOnCommunicationDeviceChangedListener(routeExecutor, listener);
+                communicationDeviceListener = listener;
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private void unregisterRouteMonitor() {
@@ -103,12 +123,42 @@ public class OboeAudioRenderer implements AudioRenderer {
             } catch (Throwable ignored) {
             }
         }
+        if (audioManager != null && communicationDeviceListener != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                audioManager.removeOnCommunicationDeviceChangedListener(
+                        (AudioManager.OnCommunicationDeviceChangedListener) communicationDeviceListener);
+            } catch (Throwable ignored) {
+            }
+        }
         audioDeviceCallback = null;
+        communicationDeviceListener = null;
+    }
+
+    private void updateAudioFxSessionBroadcast(int newSessionId) {
+        if (!enableAudioFx || context == null || !audioFxSessionOpen) {
+            return;
+        }
+        if (newSessionId == audioSessionId) {
+            return;
+        }
+        if (audioSessionId > 0) {
+            Intent closeIntent = new Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
+            closeIntent.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId);
+            closeIntent.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.getPackageName());
+            context.sendBroadcast(closeIntent);
+        }
+        audioSessionId = newSessionId;
+        if (audioSessionId > 0) {
+            Intent openIntent = new Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);
+            openIntent.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId);
+            openIntent.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.getPackageName());
+            openIntent.putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_GAME);
+            context.sendBroadcast(openIntent);
+        }
     }
 
     private void refreshBluetoothRouteAsync() {
-        final long handle = nativeHandle;
-        if (handle == 0L) {
+        if (nativeHandle == 0L) {
             return;
         }
         final boolean isBt = detectBluetoothOutputRoute();
@@ -116,25 +166,39 @@ public class OboeAudioRenderer implements AudioRenderer {
             return;
         }
         bluetoothRouteActive = isBt;
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                if (nativeHandle == handle && handle != 0L) {
-                    nativeSetBluetoothRoute(handle, isBt);
+        try {
+            routeExecutor.execute(() -> {
+                handleLock.readLock().lock();
+                try {
+                    long handle = nativeHandle;
+                    if (handle != 0L) {
+                        nativeSetBluetoothRoute(handle, isBt);
+                        int updatedSessionId = nativeGetSessionId(handle);
+                        updateAudioFxSessionBroadcast(updatedSessionId);
+                    }
+                } finally {
+                    handleLock.readLock().unlock();
                 }
-            }
-        }, "OboeRouteSwitch").start();
+            });
+        } catch (Throwable ignored) {
+        }
     }
 
     public String getDiagnosticsSummary() {
-        long handle = nativeHandle;
-        if (handle == 0L || !isNativeAvailable()) {
+        if (!isNativeAvailable()) {
             return "inactive";
         }
+        handleLock.readLock().lock();
         try {
+            long handle = nativeHandle;
+            if (handle == 0L) {
+                return "inactive";
+            }
             return nativeGetDiagnostics(handle);
         } catch (Throwable t) {
             return "unavailable";
+        } finally {
+            handleLock.readLock().unlock();
         }
     }
 
@@ -182,17 +246,24 @@ public class OboeAudioRenderer implements AudioRenderer {
 
     @Override
     public void start() {
-        long handle = nativeHandle;
-        if (handle == 0L) {
-            return;
-        }
+        handleLock.readLock().lock();
+        try {
+            long handle = nativeHandle;
+            if (handle == 0L) {
+                return;
+            }
 
-        int err = nativeStart(handle);
-        if (err != 0) {
-            LimeLog.warning("OboeAudioRenderer: nativeStart returned " + err);
+            int err = nativeStart(handle);
+            if (err != 0) {
+                LimeLog.warning("OboeAudioRenderer: nativeStart returned " + err);
+            }
+            audioSessionId = nativeGetSessionId(handle);
+        } finally {
+            handleLock.readLock().unlock();
         }
 
         if (enableAudioFx && context != null && audioSessionId > 0) {
+            audioFxSessionOpen = true;
             Intent i = new Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);
             i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId);
             i.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.getPackageName());
@@ -203,25 +274,34 @@ public class OboeAudioRenderer implements AudioRenderer {
 
     @Override
     public void playDecodedAudio(short[] audioData) {
-        long handle = nativeHandle;
-        if (handle == 0L || audioData == null || audioData.length == 0) {
+        if (audioData == null || audioData.length == 0) {
             return;
         }
-        int pendingLimitMs = bluetoothRouteActive ? 120 : 40;
-        if (MoonBridge.getPendingAudioDuration() < pendingLimitMs) {
-            nativeWrite(handle, audioData, audioData.length);
-        } else {
-            LimeLog.info("OboeAudioRenderer: dropping backlog (" + MoonBridge.getPendingAudioDuration() + " ms pending)");
+        handleLock.readLock().lock();
+        try {
+            long handle = nativeHandle;
+            if (handle != 0L) {
+                // Native SPSC ring buffer manages exact queued duration and clock-drift trimming lock-free.
+                nativeWrite(handle, audioData, audioData.length);
+            }
+        } finally {
+            handleLock.readLock().unlock();
         }
     }
 
     @Override
     public void stop() {
-        long handle = nativeHandle;
-        if (handle != 0L) {
-            nativeStop(handle);
+        handleLock.readLock().lock();
+        try {
+            long handle = nativeHandle;
+            if (handle != 0L) {
+                nativeStop(handle);
+            }
+        } finally {
+            handleLock.readLock().unlock();
         }
 
+        audioFxSessionOpen = false;
         if (enableAudioFx && context != null && audioSessionId > 0) {
             Intent i = new Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
             i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId);
@@ -233,12 +313,19 @@ public class OboeAudioRenderer implements AudioRenderer {
     @Override
     public void cleanup() {
         unregisterRouteMonitor();
-        long handle = nativeHandle;
-        nativeHandle = 0L;
-        audioSessionId = -1;
-        if (handle != 0L) {
-            nativeCleanup(handle);
+        audioFxSessionOpen = false;
+        handleLock.writeLock().lock();
+        try {
+            long handle = nativeHandle;
+            nativeHandle = 0L;
+            audioSessionId = -1;
+            if (handle != 0L) {
+                nativeCleanup(handle);
+            }
+        } finally {
+            handleLock.writeLock().unlock();
         }
+        routeExecutor.shutdownNow();
     }
 
     private static native long nativeCreateAndOpen(

@@ -195,8 +195,9 @@ public class VirtualControllerConfigurationLoader {
         int widthPixels = Math.max(screen.widthPixels, screen.heightPixels);
         int heightPixels = Math.min(screen.widthPixels, screen.heightPixels);
 
-        // Displace controls on the right by this amount of pixels to account for different aspect ratios
-        int rightDisplacement = widthPixels - heightPixels * 16 / 9;
+        // Displace controls on the right by this amount of pixels to account for wider aspect ratios;
+        // clamp to >= 0 so square/4:3 foldables don't push right-side controls over left-side ones.
+        int rightDisplacement = Math.max(0, widthPixels - heightPixels * 16 / 9);
 
         int height = heightPixels;
 

@@ -116,4 +116,14 @@ public class DecoderWatchdogTest {
         }
         assertEquals(2, wd.getTotalRecoveries());
     }
+
+    @Test
+    public void testInputStarvationEscalatesFromFlushToRestart() {
+        DecoderWatchdog wd = new DecoderWatchdog(2 * SEC, 500 * MS, 4, 4 * SEC, 5);
+        long t = 10 * SEC;
+        assertEquals(DecoderWatchdog.Action.FLUSH, wd.onInputStarvationTimeout(t));
+        assertEquals(DecoderWatchdog.Action.RESTART, wd.onInputStarvationTimeout(t + 3 * SEC));
+        wd.onOutputFrameDequeued(t + 4 * SEC);
+        assertEquals(DecoderWatchdog.Action.FLUSH, wd.onInputStarvationTimeout(t + 10 * SEC));
+    }
 }

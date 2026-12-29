@@ -68,7 +68,8 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
     private String lastRawApplist;
     private int lastRunningAppId;
     private boolean suspendGridUpdates;
-    private boolean inForeground;
+    private volatile boolean inForeground;
+    private boolean serviceBound = false;
     private boolean showHiddenApps;
     private HashSet<Integer> hiddenAppIds = new HashSet<>();
 
@@ -369,7 +370,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
         }
 
         // Bind to the computer manager service
-        bindService(new Intent(this, ComputerManagerService.class), serviceConnection,
+        serviceBound = bindService(new Intent(this, ComputerManagerService.class), serviceConnection,
                 Service.BIND_AUTO_CREATE);
     }
 
@@ -429,8 +430,16 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
         SpinnerDialog.closeDialogs(this);
         Dialog.closeDialogs();
 
-        if (managerBinder != null) {
-            unbindService(serviceConnection);
+        if (appGridAdapter != null) {
+            appGridAdapter.shutdownLoader();
+        }
+
+        if (serviceBound) {
+            serviceBound = false;
+            try {
+                unbindService(serviceConnection);
+            } catch (IllegalArgumentException ignored) {
+            }
         }
     }
 

@@ -38,8 +38,9 @@ public class ShortcutHelper {
 
     @TargetApi(Build.VERSION_CODES.N_MR1)
     private void reapShortcutsForDynamicAdd() {
-        List<ShortcutInfo> dynamicShortcuts = sm.getDynamicShortcuts();
-        while (!dynamicShortcuts.isEmpty() && dynamicShortcuts.size() >= sm.getMaxShortcutCountPerActivity()) {
+        List<ShortcutInfo> dynamicShortcuts = new java.util.ArrayList<>(sm.getDynamicShortcuts());
+        int maxCount = sm.getMaxShortcutCountPerActivity();
+        while (!dynamicShortcuts.isEmpty() && dynamicShortcuts.size() >= maxCount) {
             ShortcutInfo maxRankShortcut = dynamicShortcuts.get(0);
             for (ShortcutInfo scut : dynamicShortcuts) {
                 if (maxRankShortcut.getRank() < scut.getRank()) {
@@ -47,6 +48,7 @@ public class ShortcutHelper {
                 }
             }
             sm.removeDynamicShortcuts(Collections.singletonList(maxRankShortcut.getId()));
+            dynamicShortcuts.remove(maxRankShortcut);
         }
     }
 

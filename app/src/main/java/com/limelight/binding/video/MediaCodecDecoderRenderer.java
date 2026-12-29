@@ -26,6 +26,7 @@ import android.media.MediaFormat;
 import android.media.MediaCodec.BufferInfo;
 import android.media.MediaCodec.CodecException;
 import android.os.Build;
+import android.os.Debug;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
@@ -72,8 +73,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     }
 
     protected SurfaceHolder renderTarget;
-    protected Surface outputSurfaceOverride;
+    protected volatile Surface outputSurfaceOverride;
     private volatile VulkanStatusProvider vulkanStatusProvider;
+    protected volatile Runnable hdrVulkanBypassListener;
+    protected volatile boolean inputThreadRegisteredForAdpf = false;
+    private HandlerThread frameStatsThread;
+    private Handler frameStatsHandler;
     protected volatile boolean stopping;
     protected CrashListener crashListener;
     protected boolean reportedCrash;
@@ -308,8 +313,71 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.outputSurfaceOverride = surface;
     }
 
+    public void switchOutputSurfaceLive(Surface surface) {
+        this.outputSurfaceOverride = surface;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && videoDecoder != null && surface != null && surface.isValid()) {
+            try {
+                videoDecoder.setOutputSurface(surface);
+                LimeLog.info("Switched MediaCodec output surface live");
+            } catch (Exception e) {
+                LimeLog.warning("Live setOutputSurface failed; scheduling codec restart: " + e.getMessage());
+                if (!codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
+                    codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_FLUSH, CR_RECOVERY_TYPE_RESTART);
+                }
+            }
+        }
+    }
+
     public void setVulkanStatusProvider(VulkanStatusProvider provider) {
         this.vulkanStatusProvider = provider;
+    }
+
+    public void setHdrVulkanBypassListener(Runnable listener) {
+        this.hdrVulkanBypassListener = listener;
+    }
+
+    public AdpfHintHelper getAdpfHintHelper() {
+        return adpfHintHelper;
+    }
+
+    private synchronized Handler ensureFrameStatsHandler() {
+        if (frameStatsThread == null) {
+            frameStatsThread = new HandlerThread("Video - Frame Stats", Process.THREAD_PRIORITY_BACKGROUND);
+            frameStatsThread.start();
+            frameStatsHandler = new Handler(frameStatsThread.getLooper());
+        }
+        return frameStatsHandler;
+    }
+
+    private synchronized void stopFrameStatsThread() {
+        if (frameStatsThread != null) {
+            frameStatsThread.quitSafely();
+            try {
+                frameStatsThread.join(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            frameStatsThread = null;
+            frameStatsHandler = null;
+        }
+    }
+
+    protected void attachFrameRenderedListenerIfNeeded() {
+        if ((USE_FRAME_RENDER_TIME || prefs.enablePerfOverlay) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && videoDecoder != null) {
+            videoDecoder.setOnFrameRenderedListener(new MediaCodec.OnFrameRenderedListener() {
+                @Override
+                public void onFrameRendered(MediaCodec mediaCodec, long presentationTimeUs, long renderTimeNanos) {
+                    long ageUs = computeFrameAgeUs(presentationTimeUs, renderTimeNanos);
+                    if (ageUs >= 0 && ageUs < 1_000_000L) {
+                        hasHardwareFrameRenderTimes = true;
+                        activeWindowVideoStats.recordDisplayedFrameAgeUs(ageUs);
+                        if (USE_FRAME_RENDER_TIME) {
+                            activeWindowVideoStats.recordTotalTimeUs(ageUs);
+                        }
+                    }
+                }
+            }, ensureFrameStatsHandler());
+        }
     }
 
     public MediaCodecDecoderRenderer(Activity activity, PreferenceConfiguration prefs,
@@ -332,9 +400,6 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.adpfHintHelper = new AdpfHintHelper(activity, prefs.fps, prefs.enableAdpf);
         this.decoderWatchdog = new DecoderWatchdog();
         this.framePacingController = new FramePacingController(prefs.fps);
-        if (prefs.snappyInput && prefs.enableAdpf) {
-            this.adpfHintHelper.registerThread(Process.myTid());
-        }
 
         avcDecoder = findAvcDecoder();
         if (avcDecoder != null) {
@@ -587,6 +652,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         LimeLog.info("Input format: "+inputFormat);
 
         videoDecoder.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+        attachFrameRenderedListenerIfNeeded();
 
         // Start the decoder
         videoDecoder.start();
@@ -711,22 +777,6 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 // We couldn't even configure a decoder without any low latency options
                 return -5;
             }
-        }
-
-        if ((USE_FRAME_RENDER_TIME || prefs.enablePerfOverlay) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            videoDecoder.setOnFrameRenderedListener(new MediaCodec.OnFrameRenderedListener() {
-                @Override
-                public void onFrameRendered(MediaCodec mediaCodec, long presentationTimeUs, long renderTimeNanos) {
-                    long ageUs = computeFrameAgeUs(presentationTimeUs, renderTimeNanos);
-                    if (ageUs >= 0 && ageUs < 1_000_000L) {
-                        hasHardwareFrameRenderTimes = true;
-                        activeWindowVideoStats.recordDisplayedFrameAgeUs(ageUs);
-                        if (USE_FRAME_RENDER_TIME) {
-                            activeWindowVideoStats.totalTimeMs += ageUs / 1000L;
-                        }
-                    }
-                }
-            }, null);
         }
 
         return 0;
@@ -1032,7 +1082,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     videoDecoder.releaseOutputBuffer(nextOutputBuffer.index, frameTimeNanos);
 
                     lastRenderedFrameTimeNanos = frameTimeNanos;
-                    activeWindowVideoStats.totalFramesRendered++;
+                    activeWindowVideoStats.recordFrameRendered();
                     recordFramePresented(nextOutputBuffer.presentationTimeUs, System.nanoTime());
                 } catch (IllegalStateException ignored) {
                     try {
@@ -1078,6 +1128,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     protected void presentOutputBuffer(int index, long presentationTimeUs, long decodeDoneNs,
                                        long decodeTimeUs, int droppedInDrain) {
+        long cpuWorkStartNs = Debug.threadCpuTimeNanos();
         if (prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ||
                 prefs.framePacing == PreferenceConfiguration.FRAME_PACING_CAP_FPS) {
             // In max smoothness or cap FPS mode, we want to never drop frames
@@ -1089,11 +1140,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             long decodeNs = decodeTimeUs >= 0 ? decodeTimeUs * 1000L : -1L;
             FramePacingController.Decision decision = framePacingController.decide(
                     prefs.framePacing, System.nanoTime(), decodeNs, droppedInDrain);
-            if (decision.renderImmediate) {
-                videoDecoder.releaseOutputBuffer(index, true);
-            } else {
-                videoDecoder.releaseOutputBuffer(index, decision.presentationTimeNs);
-            }
+            // Always supply a positive monotonic timestamp so SurfaceFlinger drops duplicate
+            // frames within the same VSync period (releaseOutputBuffer(idx, true) disables dropping).
+            videoDecoder.releaseOutputBuffer(index, decision.presentationTimeNs);
         }
         else {
             // Use a PTS that will cause this frame to be dropped if another comes in within
@@ -1101,26 +1150,27 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             videoDecoder.releaseOutputBuffer(index, System.nanoTime());
         }
 
-        activeWindowVideoStats.totalFramesRendered++;
+        long cpuWorkEndNs = Debug.threadCpuTimeNanos();
+        if (cpuWorkStartNs >= 0 && cpuWorkEndNs > cpuWorkStartNs) {
+            adpfHintHelper.reportWorkDurationNanos(cpuWorkEndNs - cpuWorkStartNs);
+        }
+
+        activeWindowVideoStats.recordFrameRendered();
         recordFramePresented(presentationTimeUs, System.nanoTime());
     }
 
     protected void recordDecodedFrameTiming(long presentationTimeUs, long decodeDoneNs, long decodeTimeUs) {
         if (decodeTimeUs >= 0 && decodeTimeUs < 1_000_000L) {
             activeWindowVideoStats.recordDecodeTimeUs(decodeTimeUs);
-            adpfHintHelper.reportWorkDurationNanos(decodeTimeUs * 1000L);
             if (!USE_FRAME_RENDER_TIME) {
-                activeWindowVideoStats.totalTimeMs += decodeTimeUs / 1000L;
+                activeWindowVideoStats.recordTotalTimeUs(decodeTimeUs);
             }
         } else {
             long delta = SystemClock.uptimeMillis() - (presentationTimeUs / 1000);
             if (delta >= 0 && delta < 1000) {
-                activeWindowVideoStats.decoderTimeMs += delta;
-                if (delta > 0) {
-                    adpfHintHelper.reportWorkDurationNanos(delta * 1_000_000L);
-                }
+                activeWindowVideoStats.recordDecodeTimeUs(delta * 1000L);
                 if (!USE_FRAME_RENDER_TIME) {
-                    activeWindowVideoStats.totalTimeMs += delta;
+                    activeWindowVideoStats.recordTotalTimeUs(delta * 1000L);
                 }
             }
         }
@@ -1246,7 +1296,22 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             while (nextInputBufferIndex < 0 && !stopping && codecRecoveryType.get() == CR_RECOVERY_TYPE_NONE) {
                 nextInputBufferIndex = videoDecoder.dequeueInputBuffer(10000);
                 if (nextInputBufferIndex < 0) {
-                    decoderWatchdog.onInputActivity(System.nanoTime());
+                    long nowNs = System.nanoTime();
+                    decoderWatchdog.onInputActivity(nowNs);
+                    if (SystemClock.uptimeMillis() - startTime >= 2500) {
+                        DecoderWatchdog.Action action = decoderWatchdog.onInputStarvationTimeout(nowNs);
+                        if (action == DecoderWatchdog.Action.FLUSH) {
+                            LimeLog.warning("Sync input buffer starvation >= 2500ms; scheduling FLUSH");
+                            codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_FLUSH);
+                            break;
+                        } else if (action == DecoderWatchdog.Action.RESTART) {
+                            LimeLog.warning("Sync input buffer starvation >= 2500ms; escalating to RESTART");
+                            if (!codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
+                                codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_FLUSH, CR_RECOVERY_TYPE_RESTART);
+                            }
+                            break;
+                        }
+                    }
                 }
             }
 
@@ -1373,7 +1438,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     @Override
     public void cleanup() {
         adpfHintHelper.close();
-        videoDecoder.release();
+        stopFrameStatsThread();
+        if (videoDecoder != null) {
+            videoDecoder.release();
+        }
     }
 
     @Override
@@ -1381,16 +1449,29 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // HDR metadata is only supported in Android 7.0 and later, so don't bother
         // restarting the codec on anything earlier than that.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            boolean bypassVulkanForHdr = false;
             synchronized (hdrMetadataLock) {
                 if (currentHdrMetadata != null && (!enabled || hdrMetadata == null)) {
                     currentHdrMetadata = null;
                 }
                 else if (enabled && hdrMetadata != null && !Arrays.equals(currentHdrMetadata, hdrMetadata)) {
                     currentHdrMetadata = hdrMetadata.clone();
+                    if (outputSurfaceOverride != null) {
+                        outputSurfaceOverride = null;
+                        bypassVulkanForHdr = true;
+                    }
                 }
                 else {
                     // Nothing to do
                     return;
+                }
+            }
+
+            if (bypassVulkanForHdr) {
+                LimeLog.info("Mid-stream HDR10 enabled; bypassing 8-bit Vulkan surface override");
+                Runnable listener = hdrVulkanBypassListener;
+                if (listener != null) {
+                    listener.run();
                 }
             }
 
@@ -1555,14 +1636,17 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             return MoonBridge.DR_OK;
         }
 
+        if (!inputThreadRegisteredForAdpf) {
+            inputThreadRegisteredForAdpf = true;
+            adpfHintHelper.registerThread(Process.myTid());
+        }
+
         if (lastFrameNumber == 0) {
             activeWindowVideoStats.measurementStartTimestamp = SystemClock.uptimeMillis();
         } else if (frameNumber != lastFrameNumber && frameNumber != lastFrameNumber + 1) {
             // We can receive the same "frame" multiple times if it's an IDR frame.
             // In that case, each frame start NALU is submitted independently.
-            activeWindowVideoStats.framesLost += frameNumber - lastFrameNumber - 1;
-            activeWindowVideoStats.totalFrames += frameNumber - lastFrameNumber - 1;
-            activeWindowVideoStats.frameLossEvents++;
+            activeWindowVideoStats.recordFrameLoss(frameNumber - lastFrameNumber - 1);
         }
 
         // Reset CSD data for each IDR frame
@@ -1662,26 +1746,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             }
         }
 
-        if (frameHostProcessingLatency != 0) {
-            if (activeWindowVideoStats.minHostProcessingLatency != 0) {
-                activeWindowVideoStats.minHostProcessingLatency = (char) Math.min(activeWindowVideoStats.minHostProcessingLatency, frameHostProcessingLatency);
-            } else {
-                activeWindowVideoStats.minHostProcessingLatency = frameHostProcessingLatency;
-            }
-            activeWindowVideoStats.framesWithHostProcessingLatency += 1;
-        }
-        activeWindowVideoStats.maxHostProcessingLatency = (char) Math.max(activeWindowVideoStats.maxHostProcessingLatency, frameHostProcessingLatency);
-        activeWindowVideoStats.totalHostProcessingLatency += frameHostProcessingLatency;
-
-        activeWindowVideoStats.totalFramesReceived++;
-        activeWindowVideoStats.totalFrames++;
-
-        if (!FRAME_RENDER_TIME_ONLY) {
-            // Count time from first packet received to enqueue time as receive time
-            // We will count DU queue time as part of decoding, because it is directly
-            // caused by a slow decoder.
-            activeWindowVideoStats.totalTimeMs += (enqueueTimeUs - receiveTimeUs) / 1000;
-        }
+        activeWindowVideoStats.recordHostProcessingLatency(frameHostProcessingLatency);
+        activeWindowVideoStats.recordFrameReceived(!FRAME_RENDER_TIME_ONLY ? Math.max(0L, enqueueTimeUs - receiveTimeUs) : 0L);
 
         if (!fetchNextInputBuffer()) {
             return MoonBridge.DR_NEED_IDR;
@@ -1765,8 +1831,13 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     sb.append(context.getString(R.string.perf_overlay_compact_line2,
                             rttMs, rttVarMs, decodeTimeMs, displayedFrameAgeMs, netDropPct));
                     if (vkProvider != null) {
-                        sb.append('\n').append(context.getString(R.string.perf_overlay_vulkan_pipeline,
-                                vkProvider.getActivePipelineBadge(), vkProvider.getLastFrameGpuMs()));
+                        float vkMs = vkProvider.getLastFrameGpuMs();
+                        if (vkMs >= 0f) {
+                            sb.append('\n').append(context.getString(R.string.perf_overlay_vulkan_pipeline,
+                                    vkProvider.getActivePipelineBadge(), vkMs));
+                        } else {
+                            sb.append('\n').append("Vulkan: ").append(vkProvider.getActivePipelineBadge());
+                        }
                     }
                 } else {
                     sb.append(context.getString(R.string.perf_overlay_streamdetails, initialWidth + "x" + initialHeight, fps.totalFps)).append('\n');
@@ -1785,8 +1856,13 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     sb.append(context.getString(R.string.perf_overlay_dectime, decodeTimeMs)).append('\n');
                     sb.append(context.getString(R.string.perf_overlay_frame_age, displayedFrameAgeMs));
                     if (vkProvider != null) {
-                        sb.append('\n').append(context.getString(R.string.perf_overlay_vulkan_pipeline,
-                                vkProvider.getActivePipelineBadge(), vkProvider.getLastFrameGpuMs()));
+                        float vkMs = vkProvider.getLastFrameGpuMs();
+                        if (vkMs >= 0f) {
+                            sb.append('\n').append(context.getString(R.string.perf_overlay_vulkan_pipeline,
+                                    vkProvider.getActivePipelineBadge(), vkMs));
+                        } else {
+                            sb.append('\n').append("Vulkan: ").append(vkProvider.getActivePipelineBadge());
+                        }
                     }
                 }
                 perfListener.onPerfUpdate(sb.toString());
@@ -1919,17 +1995,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     }
 
     public int getAverageEndToEndLatency() {
-        if (globalVideoStats.totalFramesReceived == 0) {
-            return 0;
-        }
-        return (int)(globalVideoStats.totalTimeMs / globalVideoStats.totalFramesReceived);
+        return Math.round(globalVideoStats.getAverageEndToEndLatencyMs());
     }
 
     public int getAverageDecoderLatency() {
-        if (globalVideoStats.totalFramesReceived == 0) {
-            return 0;
-        }
-        return (int)(globalVideoStats.decoderTimeMs / globalVideoStats.totalFramesReceived);
+        return Math.round(globalVideoStats.getAverageDecoderTimeMs());
     }
 
     static class DecoderHungException extends RuntimeException {

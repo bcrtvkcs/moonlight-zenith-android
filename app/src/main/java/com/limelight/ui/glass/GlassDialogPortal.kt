@@ -230,25 +230,39 @@ object GlassDialogPortal {
         val stateFlow = MutableStateFlow<GlassDialogRequest?>(request)
         val visibleFlow = MutableStateFlow(true)
         var dialogRef: ComponentDialog? = null
+        var dismissed = false
+        var pendingDismissRunnable: Runnable? = null
 
         val handle = object : GlassDialogHandle {
             override fun dismiss() {
                 mainHandler.post {
+                    dismissed = true
                     visibleFlow.value = false
-                    mainHandler.postDelayed({
+                    pendingDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+                    val dlg = dialogRef
+                    if (dlg == null) {
+                        return@post
+                    }
+                    val r = Runnable {
+                        pendingDismissRunnable = null
                         try {
-                            if (dialogRef?.isShowing == true) {
-                                dialogRef?.dismiss()
+                            if (dlg.isShowing) {
+                                dlg.dismiss()
                             }
                         } catch (_: Throwable) {
                         }
-                        dialogRef = null
-                    }, 180L)
+                        if (dialogRef === dlg) {
+                            dialogRef = null
+                        }
+                    }
+                    pendingDismissRunnable = r
+                    mainHandler.postDelayed(r, 180L)
                 }
             }
 
             override fun updateMessage(message: String) {
                 mainHandler.post {
+                    if (dismissed) return@post
                     val cur = stateFlow.value
                     if (cur is GlassDialogRequest.Spinner) {
                         stateFlow.value = cur.copy(message = message)
@@ -258,7 +272,7 @@ object GlassDialogPortal {
         }
 
         mainHandler.post {
-            if (activity.isFinishing || activity.isDestroyed) return@post
+            if (dismissed || !visibleFlow.value || activity.isFinishing || activity.isDestroyed) return@post
             try {
                 val dlg = ComponentDialog(activity, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
                 dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)

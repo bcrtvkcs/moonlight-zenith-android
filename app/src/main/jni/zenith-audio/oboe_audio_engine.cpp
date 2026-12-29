@@ -97,7 +97,7 @@ OboeAudioEngine::OboeAudioEngine(int32_t sampleRate, int32_t channelCount, int32
     capacityMask_ = capacityFrames_ - 1u;
 
     ringBuffer_.assign(static_cast<size_t>(capacityFrames_) * static_cast<size_t>(channelCount_), 0);
-    configureBufferThresholdsLocked(bluetoothRoute, samplesPerFrame_);
+    configureBufferThresholdsLocked(bluetoothRoute, false, samplesPerFrame_);
 }
 
 OboeAudioEngine::~OboeAudioEngine() {
@@ -118,7 +118,7 @@ oboe::ChannelMask OboeAudioEngine::resolveChannelMask() const {
     }
 }
 
-void OboeAudioEngine::configureBufferThresholdsLocked(bool bluetoothOrHighJitter, int32_t burstFrames) {
+void OboeAudioEngine::configureBufferThresholdsLocked(bool isBluetooth, bool mmapUsed, int32_t burstFrames) {
     const uint32_t safeBurst = burstFrames > 0 ? static_cast<uint32_t>(burstFrames)
                                                : static_cast<uint32_t>(samplesPerFrame_);
     const uint32_t opusFrame = static_cast<uint32_t>(samplesPerFrame_);
@@ -128,18 +128,17 @@ void OboeAudioEngine::configureBufferThresholdsLocked(bool bluetoothOrHighJitter
     uint32_t targetMaxPrime;
     uint32_t targetCap;
 
-    if (bluetoothOrHighJitter) {
+    if (isBluetooth) {
         // Bluetooth A2DP wakes up in large, jittery wireless packet intervals and often has
-        // slight clock skew against the PC. Give a generous 45 ms prime cushion and 160 ms ceiling
-        // so A2DP bursts never starve the ring buffer or trigger periodic 0.5 s beat stutters.
+        // slight clock skew against the PC. Give a generous 45 ms prime cushion and 160 ms ceiling.
         const uint32_t ms45 = static_cast<uint32_t>((sampleRate_ * 45LL) / 1000LL);
         const uint32_t ms90 = static_cast<uint32_t>((sampleRate_ * 90LL) / 1000LL);
         const uint32_t ms160 = static_cast<uint32_t>((sampleRate_ * 160LL) / 1000LL);
         targetPrime = std::max(ms45, safeBurst * 2u);
         targetCap = std::min(maxAllowedCap, std::max(ms160, safeBurst * 6u));
         targetMaxPrime = std::min(targetCap / 2u, std::max(ms90, targetPrime));
-    } else if (!actualMMapUsed_) {
-        // Non-MMAP shared speaker / wired output: moderate 15 ms prime cushion, 70 ms ceiling.
+    } else if (!mmapUsed) {
+        // Non-MMAP shared speaker / wired / AudioFX / OpenSL output: moderate 15 ms prime cushion, 70 ms ceiling.
         const uint32_t ms15 = static_cast<uint32_t>((sampleRate_ * 15LL) / 1000LL);
         const uint32_t ms35 = static_cast<uint32_t>((sampleRate_ * 35LL) / 1000LL);
         const uint32_t ms70 = static_cast<uint32_t>((sampleRate_ * 70LL) / 1000LL);
@@ -158,7 +157,10 @@ void OboeAudioEngine::configureBufferThresholdsLocked(bool bluetoothOrHighJitter
     }
 
     targetPrime = std::min(targetPrime, targetCap / 2u);
+    const uint32_t quickReprime = std::min(targetPrime, std::max(safeBurst * 2u, opusFrame * 2u));
+    basePrimeFrames_.store(targetPrime, std::memory_order_relaxed);
     primeFrames_.store(targetPrime, std::memory_order_relaxed);
+    reprimeFrames_.store(quickReprime, std::memory_order_relaxed);
     maxPrimeFrames_.store(targetMaxPrime, std::memory_order_relaxed);
     maxBufferedFrames_.store(targetCap, std::memory_order_relaxed);
 }
@@ -168,7 +170,9 @@ void OboeAudioEngine::resetRingBufferLocked() {
     writeFrame_.store(0, std::memory_order_relaxed);
     readFrame_.store(0, std::memory_order_relaxed);
     primed_.store(false, std::memory_order_relaxed);
+    hadInitialPrime_.store(false, std::memory_order_relaxed);
     fadeInPending_.store(true, std::memory_order_relaxed);
+    cleanFramesSinceUnderrun_ = 0;
 }
 
 int32_t OboeAudioEngine::open() {
@@ -188,21 +192,23 @@ void OboeAudioEngine::setBluetoothRoute(bool bluetoothRoute) {
     LOGI("Audio route changed: bluetooth=%d — reconfiguring Oboe stream", bluetoothRoute ? 1 : 0);
 
     std::shared_ptr<oboe::AudioStream> oldStream;
+    std::unique_ptr<oboe::LatencyTuner> oldTuner;
     {
         std::lock_guard<std::mutex> lock(streamMutex_);
         if (closed_ || !stream_) {
             return;
         }
         oldStream = std::move(stream_);
-        latencyTuner_.reset();
+        oldTuner = std::move(latencyTuner_);
     }
 
-    // Stop & close old stream outside streamMutex_ to avoid deadlock with onErrorAfterClose()
+    // Stop & close old stream FIRST so RT audio callback fully quiesces BEFORE destroying LatencyTuner
     if (oldStream) {
         oldStream->stop();
         oldStream->close();
         oldStream.reset();
     }
+    oldTuner.reset();
 
     std::lock_guard<std::mutex> lock(streamMutex_);
     if (closed_) {
@@ -218,12 +224,13 @@ void OboeAudioEngine::setBluetoothRoute(bool bluetoothRoute) {
 }
 
 int32_t OboeAudioEngine::openStreamLocked() {
-    latencyTuner_.reset();
     if (stream_) {
         stream_->stop();
         stream_->close();
         stream_.reset();
     }
+    // Safe to reset LatencyTuner only after stream_->stop()/close() has quiesced onAudioReady()
+    latencyTuner_.reset();
 
     struct AttemptConfig {
         oboe::PerformanceMode perfMode;
@@ -301,8 +308,6 @@ int32_t OboeAudioEngine::openStreamLocked() {
             const bool mmapUsed = oboe::OboeExtensions::isMMapUsed(candidate.get());
             const int32_t burst = candidate->getFramesPerBurst();
             const int32_t capacity = candidate->getBufferCapacityInFrames();
-            const bool highJitter = isBluetooth ||
-                                    (!mmapUsed && candidate->getPerformanceMode() != oboe::PerformanceMode::LowLatency);
 
             if (burst > 0) {
                 int32_t targetBuf;
@@ -341,12 +346,19 @@ int32_t OboeAudioEngine::openStreamLocked() {
             actualMMapUsed_ = mmapUsed;
             sessionId_.store(stream_->getSessionId(), std::memory_order_relaxed);
 
-            // Attach Oboe LatencyTuner so AAudio dynamically grows bufferSizeInFrames on any XRun
-            if (actualAudioApi_ == oboe::AudioApi::AAudio) {
+            // Attach LatencyTuner ONLY for wired/speaker LowLatency AAudio streams and clamp its
+            // minimum floor to actualBufferSizeInFrames_ so it NEVER crushes Bluetooth 60 ms
+            // or Shared 3-burst buffers back down to 1-2 bursts on startup.
+            if (!isBluetooth &&
+                actualAudioApi_ == oboe::AudioApi::AAudio &&
+                actualPerformanceMode_ == oboe::PerformanceMode::LowLatency) {
                 latencyTuner_ = std::make_unique<oboe::LatencyTuner>(*stream_);
+                if (actualBufferSizeInFrames_ > 0) {
+                    latencyTuner_->setMinimumBufferSize(actualBufferSizeInFrames_);
+                }
             }
 
-            configureBufferThresholdsLocked(highJitter, actualFramesPerBurst_);
+            configureBufferThresholdsLocked(isBluetooth, actualMMapUsed_, actualFramesPerBurst_);
 
             LOGI("Oboe stream opened (attempt %zu): api=%s, perf=%s, sharing=%s, mmap=%d, bt=%d, "
                  "rate=%d (hw=%d), ch=%d, burst=%d, buf=%d, cap=%d, prime=%u, ringCap=%u, sessionId=%d",
@@ -377,10 +389,14 @@ int32_t OboeAudioEngine::openStreamLocked() {
 
 int32_t OboeAudioEngine::start() {
     std::lock_guard<std::mutex> lock(streamMutex_);
-    if (closed_ || !stream_) {
+    if (closed_) {
         return -1;
     }
     started_ = true;
+    if (!stream_) {
+        // setBluetoothRoute() may be in the middle of reopening the stream; it will honor started_ = true.
+        return 0;
+    }
     oboe::Result res = stream_->requestStart();
     if (res != oboe::Result::OK) {
         LOGE("Oboe requestStart failed: %s", oboe::convertToText(res));
@@ -406,6 +422,7 @@ void OboeAudioEngine::stop() {
 
 void OboeAudioEngine::close() {
     std::shared_ptr<oboe::AudioStream> streamToClose;
+    std::unique_ptr<oboe::LatencyTuner> tunerToDestroy;
     {
         std::lock_guard<std::mutex> lock(streamMutex_);
         if (closed_) {
@@ -414,14 +431,15 @@ void OboeAudioEngine::close() {
         closed_ = true;
         started_ = false;
         streamToClose = std::move(stream_);
-        latencyTuner_.reset();
+        tunerToDestroy = std::move(latencyTuner_);
     }
-    // Stop and close outside streamMutex_ to avoid any deadlock with onErrorAfterClose()
+    // Stop and close BEFORE destroying LatencyTuner so onAudioReady() cannot UAF latencyTuner_
     if (streamToClose) {
         streamToClose->stop();
         streamToClose->close();
         streamToClose.reset();
     }
+    tunerToDestroy.reset();
     resetRingBufferLocked();
     LOGI("Oboe closed (underruns=%llu, droppedPackets=%llu)",
          static_cast<unsigned long long>(underrunCount_.load(std::memory_order_relaxed)),
@@ -442,9 +460,10 @@ void OboeAudioEngine::writeSamples(const int16_t* samples, int32_t numSamples) {
     const uint64_t readPos = readFrame_.load(std::memory_order_acquire);
     const uint64_t writePos = writeFrame_.load(std::memory_order_relaxed);
     const uint64_t buffered = (writePos >= readPos) ? (writePos - readPos) : 0;
-    const uint32_t maxBuffered = maxBufferedFrames_.load(std::memory_order_relaxed);
 
-    if (buffered + numFrames > maxBuffered || buffered + numFrames > capacityFrames_) {
+    // Only drop in producer if physical ring capacity is full; consumer (onAudioReady) trims
+    // clock-drift excess > maxBufferedFrames_ cleanly down to primeTarget with a smooth fade-in.
+    if (buffered + numFrames > capacityFrames_) {
         droppedPackets_.fetch_add(1, std::memory_order_relaxed);
         return;
     }
@@ -476,20 +495,34 @@ oboe::DataCallbackResult OboeAudioEngine::onAudioReady(
 
     auto* out = static_cast<int16_t*>(audioData);
     const uint32_t requestedFrames = static_cast<uint32_t>(numFrames);
-    const uint64_t readPos = readFrame_.load(std::memory_order_relaxed);
+    uint64_t readPos = readFrame_.load(std::memory_order_relaxed);
     const uint64_t writePos = writeFrame_.load(std::memory_order_acquire);
-    const uint64_t available = (writePos >= readPos) ? (writePos - readPos) : 0;
+    uint64_t available = (writePos >= readPos) ? (writePos - readPos) : 0;
     const uint32_t primeTarget = primeFrames_.load(std::memory_order_relaxed);
+    const uint32_t maxBuffered = maxBufferedFrames_.load(std::memory_order_relaxed);
 
     if (!primed_.load(std::memory_order_relaxed)) {
-        if (available < primeTarget) {
+        const uint32_t waitThreshold = hadInitialPrime_.load(std::memory_order_relaxed)
+                ? std::min(primeTarget, reprimeFrames_.load(std::memory_order_relaxed))
+                : primeTarget;
+        if (available < waitThreshold) {
             std::memset(out, 0, static_cast<size_t>(requestedFrames) * channelCount_ * sizeof(int16_t));
-            if (latencyTuner_) {
-                latencyTuner_->tune();
-            }
             return oboe::DataCallbackResult::Continue;
         }
         primed_.store(true, std::memory_order_relaxed);
+        hadInitialPrime_.store(true, std::memory_order_relaxed);
+        fadeInPending_.store(true, std::memory_order_relaxed);
+    }
+
+    // Clock-drift / burst relief (consumer-side SPSC safe): if buffered audio exceeds ceiling,
+    // trim oldest excess back down to primeTarget with a smooth fade-in instead of staying
+    // pinned at maxBufferedFrames_ forever.
+    if (maxBuffered > 0 && available > maxBuffered && available > primeTarget + requestedFrames) {
+        const uint64_t targetKeep = std::max<uint64_t>(primeTarget, requestedFrames);
+        const uint64_t trimFrames = available - targetKeep;
+        readPos += trimFrames;
+        available = targetKeep;
+        droppedPackets_.fetch_add(1, std::memory_order_relaxed);
         fadeInPending_.store(true, std::memory_order_relaxed);
     }
 
@@ -527,9 +560,10 @@ oboe::DataCallbackResult OboeAudioEngine::onAudioReady(
                     0,
                     static_cast<size_t>(missingFrames) * channelCount_ * sizeof(int16_t));
         underrunCount_.fetch_add(1, std::memory_order_relaxed);
+        cleanFramesSinceUnderrun_ = 0;
 
-        // Re-prime cleanly and adaptively grow the jitter cushion up to maxPrimeFrames_
-        // so bursty Bluetooth/Wi-Fi routes stabilize instead of oscillating at 0 frames.
+        // Adaptively grow prime cushion up to maxPrimeFrames_, and re-prime at the shorter
+        // reprimeFrames_ threshold so a brief 1-frame miss never causes a 25-90 ms mute.
         const uint32_t step = static_cast<uint32_t>((sampleRate_ * 10LL) / 1000LL);
         const uint32_t capPrime = maxPrimeFrames_.load(std::memory_order_relaxed);
         const uint32_t nextPrime = std::min(capPrime, primeTarget + step);
@@ -538,6 +572,22 @@ oboe::DataCallbackResult OboeAudioEngine::onAudioReady(
         }
         primed_.store(false, std::memory_order_relaxed);
         fadeInPending_.store(true, std::memory_order_relaxed);
+    } else {
+        // Gradually decay primeFrames_ back down toward basePrimeFrames_ (-2 ms per 30 s clean)
+        // so transient early Wi-Fi hiccups do not permanently inflate session audio latency.
+        cleanFramesSinceUnderrun_ += framesToRead;
+        const uint64_t decayWindow = static_cast<uint64_t>(sampleRate_) * 30ULL;
+        if (cleanFramesSinceUnderrun_ >= decayWindow) {
+            cleanFramesSinceUnderrun_ = 0;
+            const uint32_t basePrime = basePrimeFrames_.load(std::memory_order_relaxed);
+            if (primeTarget > basePrime) {
+                const uint32_t decayStep = static_cast<uint32_t>((sampleRate_ * 2LL) / 1000LL);
+                const uint32_t decayed = (primeTarget > basePrime + decayStep)
+                        ? (primeTarget - decayStep)
+                        : basePrime;
+                primeFrames_.store(decayed, std::memory_order_relaxed);
+            }
+        }
     }
 
     if (latencyTuner_) {

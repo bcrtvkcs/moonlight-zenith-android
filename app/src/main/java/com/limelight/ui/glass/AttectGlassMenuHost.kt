@@ -121,12 +121,24 @@ class AttectGlassMenuHost private constructor(
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeDialog: ComponentDialog? = null
+    private var pendingDismissDialog: ComponentDialog? = null
+    private var pendingDismissRunnable: Runnable? = null
     private var visibleFlow: MutableStateFlow<Boolean>? = null
+    private var subPickerFlow: MutableStateFlow<AttectGlassSubPicker>? = null
     private val quickStateFlow = MutableStateFlow(activity.quickSettingsState)
 
     init {
         activity.onQuickSettingsStateChanged = { state ->
             quickStateFlow.value = state
+        }
+        activity.onBackPressedWhileOverflowOpen = {
+            val spFlow = subPickerFlow
+            if (spFlow != null && spFlow.value != AttectGlassSubPicker.NONE) {
+                spFlow.value = AttectGlassSubPicker.NONE
+                true
+            } else {
+                false
+            }
         }
     }
 
@@ -146,7 +158,9 @@ class AttectGlassMenuHost private constructor(
         dismissImmediate()
 
         val stateVisible = MutableStateFlow(true)
+        val stateSubPicker = MutableStateFlow(AttectGlassSubPicker.NONE)
         visibleFlow = stateVisible
+        subPickerFlow = stateSubPicker
 
         try {
             val dlg = ComponentDialog(activity, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
@@ -163,6 +177,7 @@ class AttectGlassMenuHost private constructor(
                 setContent {
                     AttectGlassMenuScreen(
                         visibleFlow = stateVisible,
+                        subPickerFlow = stateSubPicker,
                         quickStateFlow = quickStateFlow,
                         onAction = { actionId ->
                             dismissMenu(notifyActivity = true)
@@ -225,28 +240,59 @@ class AttectGlassMenuHost private constructor(
     private fun dismissMenu(notifyActivity: Boolean) {
         val dlg = activeDialog
         visibleFlow?.value = false
+        subPickerFlow?.value = AttectGlassSubPicker.NONE
         if (notifyActivity) {
             activity.onExternalOverflowMenuDismissed()
         }
         if (dlg != null) {
             activeDialog = null
             visibleFlow = null
-            mainHandler.postDelayed({
+            subPickerFlow = null
+            pendingDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingDismissDialog?.let { prev ->
+                if (prev !== dlg) {
+                    try {
+                        if (prev.isShowing) prev.dismiss()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            pendingDismissDialog = dlg
+            val r = Runnable {
+                pendingDismissRunnable = null
+                if (pendingDismissDialog === dlg) {
+                    pendingDismissDialog = null
+                }
                 try {
                     if (dlg.isShowing) {
                         dlg.dismiss()
                     }
                 } catch (_: Throwable) {
                 }
-            }, 170L)
+            }
+            pendingDismissRunnable = r
+            mainHandler.postDelayed(r, 170L)
         }
     }
 
     fun dismissImmediate() {
+        pendingDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingDismissRunnable = null
+        val pendingDlg = pendingDismissDialog
+        pendingDismissDialog = null
+        if (pendingDlg != null) {
+            try {
+                if (pendingDlg.isShowing) {
+                    pendingDlg.dismiss()
+                }
+            } catch (_: Throwable) {
+            }
+        }
         val dlg = activeDialog
         activeDialog = null
         visibleFlow = null
-        if (dlg != null) {
+        subPickerFlow = null
+        if (dlg != null && dlg !== pendingDlg) {
             try {
                 if (dlg.isShowing) {
                     dlg.dismiss()
@@ -269,6 +315,7 @@ class AttectGlassMenuHost private constructor(
 @Composable
 private fun AttectGlassMenuScreen(
     visibleFlow: StateFlow<Boolean>,
+    subPickerFlow: MutableStateFlow<AttectGlassSubPicker>,
     quickStateFlow: StateFlow<GameAttectActivity.QuickSettingsState>,
     onAction: (Int) -> Unit,
     onAudioOutputApplied: (clientEnabled: Boolean, hostEnabled: Boolean) -> Unit,
@@ -279,8 +326,8 @@ private fun AttectGlassMenuScreen(
     val bgState by UiBackgroundManager.state.collectAsState()
     val visible by visibleFlow.collectAsState()
     val quickState by quickStateFlow.collectAsState()
+    val subPicker by subPickerFlow.collectAsState()
     var entered by remember { mutableStateOf(false) }
-    var subPicker by remember { mutableStateOf(AttectGlassSubPicker.NONE) }
 
     LaunchedEffect(Unit) {
         delay(16)
@@ -395,7 +442,7 @@ private fun AttectGlassMenuScreen(
                     indication = null,
                     onClick = {
                         if (subPicker != AttectGlassSubPicker.NONE) {
-                            subPicker = AttectGlassSubPicker.NONE
+                            subPickerFlow.value = AttectGlassSubPicker.NONE
                         } else {
                             onDismiss()
                         }
@@ -494,11 +541,11 @@ private fun AttectGlassMenuScreen(
                                 val handleButtonAction: (Int) -> Unit = { actionId ->
                                     when (actionId) {
                                         GameAttectActivity.ACTION_AUDIO_OUTPUT ->
-                                            subPicker = AttectGlassSubPicker.AUDIO_OUTPUT
+                                            subPickerFlow.value = AttectGlassSubPicker.AUDIO_OUTPUT
                                         GameAttectActivity.ACTION_KEYBOARD_LAYOUT ->
-                                            subPicker = AttectGlassSubPicker.KEYBOARD_LAYOUT
+                                            subPickerFlow.value = AttectGlassSubPicker.KEYBOARD_LAYOUT
                                         GameAttectActivity.ACTION_VIDEO_UPSCALER ->
-                                            subPicker = AttectGlassSubPicker.VIDEO_UPSCALER
+                                            subPickerFlow.value = AttectGlassSubPicker.VIDEO_UPSCALER
                                         else -> onAction(actionId)
                                     }
                                 }
@@ -512,7 +559,7 @@ private fun AttectGlassMenuScreen(
                                     initialClient = quickState.clientAudioEnabled,
                                     initialHost = quickState.hostAudioEnabled,
                                     backdrop = panelBackdrop,
-                                    onCancel = { subPicker = AttectGlassSubPicker.NONE },
+                                    onCancel = { subPickerFlow.value = AttectGlassSubPicker.NONE },
                                     onConfirm = onAudioOutputApplied
                                 )
                             }
@@ -520,7 +567,7 @@ private fun AttectGlassMenuScreen(
                                 AttectGlassKeyboardLayoutPicker(
                                     selectedValue = quickState.keyboardLayoutValue,
                                     backdrop = panelBackdrop,
-                                    onCancel = { subPicker = AttectGlassSubPicker.NONE },
+                                    onCancel = { subPickerFlow.value = AttectGlassSubPicker.NONE },
                                     onSelect = onKeyboardLayoutSelected
                                 )
                             }

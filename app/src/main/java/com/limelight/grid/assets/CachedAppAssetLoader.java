@@ -31,23 +31,33 @@ public class CachedAppAssetLoader {
     private static final int MAX_PENDING_NETWORK_LOADS = 40;
     private static final int MAX_PENDING_DISK_LOADS = 40;
 
-    private final ThreadPoolExecutor cacheExecutor = new ThreadPoolExecutor(
-            MAX_CONCURRENT_CACHE_LOADS, MAX_CONCURRENT_CACHE_LOADS,
-            Long.MAX_VALUE, TimeUnit.DAYS,
-            new LinkedBlockingQueue<Runnable>(MAX_PENDING_CACHE_LOADS),
-            new ThreadPoolExecutor.DiscardOldestPolicy());
+    private final ThreadPoolExecutor cacheExecutor = createBoundedDaemonPool(
+            MAX_CONCURRENT_CACHE_LOADS, MAX_PENDING_CACHE_LOADS, "AppAsset-Cache");
 
-    private final ThreadPoolExecutor foregroundExecutor = new ThreadPoolExecutor(
-            MAX_CONCURRENT_DISK_LOADS, MAX_CONCURRENT_DISK_LOADS,
-            Long.MAX_VALUE, TimeUnit.DAYS,
-            new LinkedBlockingQueue<Runnable>(MAX_PENDING_DISK_LOADS),
-            new ThreadPoolExecutor.DiscardOldestPolicy());
+    private final ThreadPoolExecutor foregroundExecutor = createBoundedDaemonPool(
+            MAX_CONCURRENT_DISK_LOADS, MAX_PENDING_DISK_LOADS, "AppAsset-Disk");
 
-    private final ThreadPoolExecutor networkExecutor = new ThreadPoolExecutor(
-            MAX_CONCURRENT_NETWORK_LOADS, MAX_CONCURRENT_NETWORK_LOADS,
-            Long.MAX_VALUE, TimeUnit.DAYS,
-            new LinkedBlockingQueue<Runnable>(MAX_PENDING_NETWORK_LOADS),
-            new ThreadPoolExecutor.DiscardOldestPolicy());
+    private final ThreadPoolExecutor networkExecutor = createBoundedDaemonPool(
+            MAX_CONCURRENT_NETWORK_LOADS, MAX_PENDING_NETWORK_LOADS, "AppAsset-Net");
+
+    private static ThreadPoolExecutor createBoundedDaemonPool(int threads, int queueCap, final String prefix) {
+        ThreadPoolExecutor exec = new ThreadPoolExecutor(
+                threads, threads,
+                30L, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<Runnable>(queueCap),
+                new java.util.concurrent.ThreadFactory() {
+                    private int idx = 0;
+                    @Override
+                    public Thread newThread(Runnable r) {
+                        Thread t = new Thread(r, prefix + "-" + (++idx));
+                        t.setDaemon(true);
+                        return t;
+                    }
+                },
+                new ThreadPoolExecutor.DiscardOldestPolicy());
+        exec.allowCoreThreadTimeOut(true);
+        return exec;
+    }
 
     private final ComputerDetails computer;
     private final double scalingDivider;
@@ -90,6 +100,14 @@ public class CachedAppAssetLoader {
 
     public void freeCacheMemory() {
         memoryLoader.clearCache();
+    }
+
+    public void shutdown() {
+        cancelForegroundLoads();
+        cancelBackgroundLoads();
+        cacheExecutor.shutdownNow();
+        foregroundExecutor.shutdownNow();
+        networkExecutor.shutdownNow();
     }
 
     private ScaledBitmap doNetworkAssetLoad(LoaderTuple tuple, LoaderTask task) {

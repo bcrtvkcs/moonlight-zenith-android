@@ -77,6 +77,23 @@ class DecoderWatchdog {
         framesSinceLastOutput = 0;
     }
 
+    /**
+     * Explicit escalation hook when the input thread times out waiting for a free input buffer
+     * because the decoder holds all buffers (e.g. wedged MediaCodec in async/sync mode).
+     * Escalates cleanly from FLUSH -> RESTART across consecutive starvation timeouts.
+     */
+    synchronized Action onInputStarvationTimeout(long nowNs) {
+        if (totalRecoveries >= maxRecoveries) {
+            return Action.NONE;
+        }
+        totalRecoveries++;
+        consecutiveStalls++;
+        lastRecoveryNs = nowNs;
+        lastOutputNs = nowNs;
+        framesSinceLastOutput = 0;
+        return consecutiveStalls == 1 ? Action.FLUSH : Action.RESTART;
+    }
+
     synchronized Action evaluate(long nowNs, boolean foreground, boolean stopping) {
         if (stopping || !foreground) {
             return Action.NONE;

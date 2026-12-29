@@ -11,6 +11,7 @@ import android.widget.RelativeLayout
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.newSingleThreadContext
@@ -58,6 +59,7 @@ abstract class GameAttectActivity : Activity() {
     var onVideoEffectsApplied: ((upscalerValue: String, sharpnessPercent: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit)? = null
     var onOverflowMenuVisibilityChanged: ((visible: Boolean) -> Unit)? = null
     var onQuickSettingsStateChanged: ((QuickSettingsState) -> Unit)? = null
+    var onBackPressedWhileOverflowOpen: (() -> Boolean)? = null
 
     var quickSettingsState: QuickSettingsState = QuickSettingsState()
         private set
@@ -179,6 +181,51 @@ abstract class GameAttectActivity : Activity() {
         }
     }
 
+    fun isOverflowMenuVisible(): Boolean = isShowOverflowMenu
+
+    fun handleBackPressForOverflow(): Boolean {
+        if (!isShowOverflowMenu) {
+            return false
+        }
+        if (onBackPressedWhileOverflowOpen?.invoke() == true) {
+            return true
+        }
+        dismissOverflowMenu()
+        return true
+    }
+
+    fun dismissOverflowMenu() {
+        if (!isShowOverflowMenu) {
+            return
+        }
+        isShowOverflowMenu = false
+        onOverflowMenuVisibilityChanged?.invoke(false)
+        val handler = customOverflowMenuHandler
+        if (handler != null && handler.invoke(false)) {
+            if (::overflowLayout.isInitialized) {
+                overflowLayout.visibility = View.GONE
+            }
+            if (::floatButton.isInitialized) {
+                floatButton.visibility = View.VISIBLE
+            }
+            return
+        }
+        if (::overflowLayout.isInitialized) {
+            overflowLayout.visibility = View.GONE
+        }
+        if (::floatButton.isInitialized) {
+            floatButton.visibility = View.VISIBLE
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (handleBackPressForOverflow()) {
+            return
+        }
+        super.onBackPressed()
+    }
+
     fun onExternalOverflowMenuDismissed() {
         isShowOverflowMenu = false
         onOverflowMenuVisibilityChanged?.invoke(false)
@@ -224,7 +271,7 @@ abstract class GameAttectActivity : Activity() {
             ACTION_NVIDIA_PHOTO_MODE -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_F2)
             ACTION_NVIDIA_GAME_FILTER -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_F3)
             ACTION_NVIDIA_INSTANT_REPLAY -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_F10)
-            ACTION_NVIDIA_RECORD -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_F10)
+            ACTION_NVIDIA_RECORD -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_F9)
         }
     }
 
@@ -504,6 +551,7 @@ abstract class GameAttectActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        kotlin.runCatching { scope.cancel() }
         kotlin.runCatching { myCoroutineContext.close() }
     }
 

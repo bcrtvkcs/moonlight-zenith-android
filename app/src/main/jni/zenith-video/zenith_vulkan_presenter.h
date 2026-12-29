@@ -28,6 +28,12 @@ enum WarmupTier : int32_t {
     WARMUP_TIER_URGENT = 2  // Normal priority when user selects an uncompiled mode (1x)
 };
 
+enum ColorSpaceHint : int32_t {
+    COLOR_SPACE_AUTO = 0,
+    COLOR_SPACE_BT601 = 1,
+    COLOR_SPACE_BT709 = 2
+};
+
 struct PostProcessConfig {
     int32_t upscalerMode = UP_NONE;
     float sharpness01 = 0.5f;   // [0..1]
@@ -60,23 +66,29 @@ public:
     ZenithVulkanPresenter(ANativeWindow* window, int32_t surfaceW, int32_t surfaceH,
                           int32_t videoW, int32_t videoH,
                           const std::string& pipelineCachePath,
-                          const PostProcessConfig& initialConfig);
+                          const PostProcessConfig& initialConfig,
+                          bool allowFrameDrop,
+                          int32_t colorSpaceHint,
+                          bool fullRangeHint);
     ~ZenithVulkanPresenter();
 
     bool initialize();
     void onSurfaceResized(int32_t surfaceW, int32_t surfaceH);
     void setConfig(const PostProcessConfig& cfg);
+    void setColorMetadata(int32_t colorSpaceHint, bool fullRangeHint);
     void setWarmupTier(int32_t tier);
-    bool renderFrame(AHardwareBuffer* ahb, int32_t srcW, int32_t srcH);
+    bool renderFrame(AHardwareBuffer* ahb, int32_t cropLeft, int32_t cropTop,
+                     int32_t cropRight, int32_t cropBottom);
 
     float getLastFrameGpuMs() const;
+    int32_t getActiveStatusFlags() const;
     std::string getDeviceName() const;
 
     static bool probeSupport(std::string* outGpuName = nullptr);
 
 private:
     static constexpr uint32_t kMaxFramesInFlight = 2;
-    static constexpr size_t kMaxCachedAhbs = 8;
+    static constexpr size_t kMaxCachedAhbs = 32;
 
     enum PipelineSlotId : int32_t {
         SLOT_SGSR = 0,
@@ -115,9 +127,9 @@ private:
     struct FrameSlot {
         VkCommandBuffer cmd = VK_NULL_HANDLE;
         VkSemaphore imageAvailable = VK_NULL_HANDLE;
-        VkSemaphore renderFinished = VK_NULL_HANDLE;
         VkFence inFlight = VK_NULL_HANDLE;
         bool hasPendingTimestamp = false;
+        std::vector<ImportedAhb> retiredAhbs;
     };
 
     struct PipelinePair {
@@ -135,7 +147,7 @@ private:
     bool createPipelineCacheFromDisk();
     void savePipelineCacheToDisk();
     bool createBasePipelinesAndInitialConfig();
-    bool compilePipelineSlot(int32_t slotId);
+    bool compilePipelineSlot(int32_t slotId, VkPipelineCache cacheOverride = VK_NULL_HANDLE);
     void destroyPipelines();
     bool createFrameSlots();
 
@@ -145,20 +157,22 @@ private:
     static int32_t slotForUpscalerMode(int32_t upMode);
     bool isUpscalerReady(int32_t upMode) const;
 
-    bool ensureTarget(RenderTarget& target, uint32_t width, uint32_t height);
+    bool ensureTarget(RenderTarget& target, uint32_t width, uint32_t height, VkRenderPass rp);
     void destroyTarget(RenderTarget& target);
 
-    bool ensureYcbcrPipeline(const VkAndroidHardwareBufferFormatPropertiesANDROID& fmtProps);
+    bool ensureYcbcrPipeline(const VkAndroidHardwareBufferFormatPropertiesANDROID& fmtProps,
+                             bool useExternalFormat);
     void destroyYcbcrResources();
 
-    const ImportedAhb* acquireImportedAhb(AHardwareBuffer* ahb);
+    const ImportedAhb* acquireImportedAhb(AHardwareBuffer* ahb, uint32_t frameSlotIdx);
     bool importAhb(AHardwareBuffer* ahb, ImportedAhb& out);
     void destroyImportedAhb(ImportedAhb& imp);
     void clearAhbCache();
 
     VkShaderModule createShaderModule(const uint32_t* code, size_t sizeBytes);
     VkPipeline createGraphicsPipeline(VkPipelineLayout layout, VkRenderPass renderPass,
-                                      VkShaderModule fragModule);
+                                      VkShaderModule fragModule,
+                                      VkPipelineCache cacheOverride = VK_NULL_HANDLE);
     uint32_t findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags required) const;
 
     void computeFitRect(uint32_t srcW, uint32_t srcH, uint32_t dstW, uint32_t dstH,
@@ -168,7 +182,8 @@ private:
     void recordQuadPass(VkCommandBuffer cmd, VkRenderPass rp, VkFramebuffer fb,
                         uint32_t fbW, uint32_t fbH, VkPipeline pipeline,
                         VkPipelineLayout layout, VkDescriptorSet ds0, VkDescriptorSet ds1,
-                        const void* pushData, uint32_t pushSize, bool clearBlack);
+                        const void* pushData, uint32_t pushSize, bool clearBlack,
+                        const VkRect2D* customScissor = nullptr);
 
     void cleanup();
 
@@ -178,6 +193,9 @@ private:
     int32_t videoW_ = 0;
     int32_t videoH_ = 0;
     std::string pipelineCachePath_;
+    bool allowFrameDrop_ = true;
+    int32_t colorSpaceHint_ = COLOR_SPACE_AUTO;
+    bool fullRangeHint_ = false;
 
     VkApi vk_;
     AhbApi ahbApi_;
@@ -187,8 +205,10 @@ private:
     std::string gpuName_;
 
     std::mutex mutex_;
+    std::mutex pipelineCacheMutex_;
     PostProcessConfig config_;
     int32_t lastReadyUpMode_ = UP_NONE;
+    std::atomic<int32_t> activeStatusFlags_{UP_NONE};
 
     VkInstance instance_ = VK_NULL_HANDLE;
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
@@ -201,11 +221,14 @@ private:
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
     VkFormat swapchainFormat_ = VK_FORMAT_R8G8B8A8_UNORM;
     VkExtent2D swapchainExtent_{0, 0};
+    VkSurfaceTransformFlagBitsKHR swapchainPreTransform_ = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
     std::vector<VkImage> swapchainImages_;
     std::vector<VkImageView> swapchainViews_;
     std::vector<VkFramebuffer> swapchainFramebuffers_;
+    std::vector<VkSemaphore> swapchainRenderFinished_;
 
     VkRenderPass offscreenRenderPass_ = VK_NULL_HANDLE;
+    VkRenderPass offscreenDontCareRenderPass_ = VK_NULL_HANDLE;
     VkRenderPass swapchainRenderPass_ = VK_NULL_HANDLE;
 
     VkPipelineCache pipelineCache_ = VK_NULL_HANDLE;
@@ -225,6 +248,9 @@ private:
 
     // Cached YCbCr conversion for opaque MediaCodec AHardwareBuffers
     uint64_t cachedExternalFormat_ = 0;
+    VkFormat cachedConcreteYcbcrFormat_ = VK_FORMAT_UNDEFINED;
+    VkSamplerYcbcrModelConversion cachedYcbcrModel_ = VK_SAMPLER_YCBCR_MODEL_CONVERSION_RGB_IDENTITY;
+    VkSamplerYcbcrRange cachedYcbcrRange_ = VK_SAMPLER_YCBCR_RANGE_ITU_FULL;
     VkSamplerYcbcrConversion ycbcrConversion_ = VK_NULL_HANDLE;
     VkSampler ycbcrSampler_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout ycbcrDsLayout_ = VK_NULL_HANDLE;
@@ -269,13 +295,14 @@ private:
 
     VkQueryPool timestampPool_ = VK_NULL_HANDLE;
     float timestampPeriodNs_ = 0.0f;
+    uint32_t timestampValidBits_ = 0;
     bool timestampsSupported_ = false;
 
     VkCommandPool commandPool_ = VK_NULL_HANDLE;
     FrameSlot frames_[kMaxFramesInFlight]{};
     uint32_t currentFrame_ = 0;
 
-    std::atomic<float> lastFrameGpuMs_{0.0f};
+    std::atomic<float> lastFrameGpuMs_{-1.0f};
 };
 
 } // namespace zenith

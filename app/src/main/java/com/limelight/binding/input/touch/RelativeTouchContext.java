@@ -56,34 +56,40 @@ public class RelativeTouchContext implements TouchContext {
     };
 
     // Indexed by MouseButtonPacket.BUTTON_XXX - 1
+    private final boolean[] buttonUpPending = new boolean[5];
     private final Runnable[] buttonUpRunnables = new Runnable[] {
             new Runnable() {
                 @Override
                 public void run() {
+                    buttonUpPending[0] = false;
                     conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
                 }
             },
             new Runnable() {
                 @Override
                 public void run() {
+                    buttonUpPending[1] = false;
                     conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_MIDDLE);
                 }
             },
             new Runnable() {
                 @Override
                 public void run() {
+                    buttonUpPending[2] = false;
                     conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT);
                 }
             },
             new Runnable() {
                 @Override
                 public void run() {
+                    buttonUpPending[3] = false;
                     conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_X1);
                 }
             },
             new Runnable() {
                 @Override
                 public void run() {
+                    buttonUpPending[4] = false;
                     conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_X2);
                 }
             }
@@ -202,13 +208,21 @@ public class RelativeTouchContext implements TouchContext {
         }
         else if (isTap(eventTime))
         {
+            Runnable buttonUpRunnable = buttonUpRunnables[buttonIndex - 1];
+            // Flush any previous tap's pending BUTTON_UP before sending a new BUTTON_DOWN
+            // so fast double-taps never swallow the first click's release event.
+            if (buttonUpPending[buttonIndex - 1]) {
+                handler.removeCallbacks(buttonUpRunnable);
+                buttonUpPending[buttonIndex - 1] = false;
+                conn.sendMouseButtonUp(buttonIndex);
+            }
+
             // Lower the mouse button
             conn.sendMouseButtonDown(buttonIndex);
 
             // Release the mouse button after a short hold to allow for apps that use polling
             // to detect mouse button presses.
-            Runnable buttonUpRunnable = buttonUpRunnables[buttonIndex - 1];
-            handler.removeCallbacks(buttonUpRunnable);
+            buttonUpPending[buttonIndex - 1] = true;
             handler.postDelayed(buttonUpRunnable,
                     prefConfig.snappyInput ? SNAPPY_TAP_RELEASE_HOLD_MS : TAP_RELEASE_HOLD_MS);
         }

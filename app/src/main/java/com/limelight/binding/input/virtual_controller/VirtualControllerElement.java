@@ -67,6 +67,9 @@ public abstract class VirtualControllerElement extends View {
 
         this.virtualController = controller;
         this.elementId = elementId;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            requestUnbufferedDispatch(android.view.InputDevice.SOURCE_CLASS_POINTER);
+        }
     }
 
     protected void moveElement(int pressed_x, int pressed_y, int x, int y) {
@@ -74,9 +77,20 @@ public abstract class VirtualControllerElement extends View {
         int newPos_y = (int) getY() + y - pressed_y;
 
         FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) getLayoutParams();
+        int maxX = Integer.MAX_VALUE;
+        int maxY = Integer.MAX_VALUE;
+        if (getParent() instanceof android.view.View) {
+            android.view.View parent = (android.view.View) getParent();
+            if (parent.getWidth() > getWidth()) {
+                maxX = parent.getWidth() - getWidth();
+            }
+            if (parent.getHeight() > getHeight()) {
+                maxY = parent.getHeight() - getHeight();
+            }
+        }
 
-        layoutParams.leftMargin = newPos_x > 0 ? newPos_x : 0;
-        layoutParams.topMargin = newPos_y > 0 ? newPos_y : 0;
+        layoutParams.leftMargin = Math.max(0, Math.min(newPos_x, maxX));
+        layoutParams.topMargin = Math.max(0, Math.min(newPos_y, maxY));
         layoutParams.rightMargin = 0;
         layoutParams.bottomMargin = 0;
 
@@ -224,6 +238,11 @@ public abstract class VirtualControllerElement extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN &&
+                android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+            requestUnbufferedDispatch(event);
+        }
+
         // Ignore secondary touches on controls
         //
         // NB: We can get an additional pointer down if the user touches a non-StreamView area

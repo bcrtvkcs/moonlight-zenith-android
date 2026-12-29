@@ -71,9 +71,9 @@ Java_com_limelight_binding_audio_OboeAudioRenderer_nativeWrite(
     if (!ptr || !(*ptr) || !audioData || length <= 0) {
         return;
     }
-    // Copy via GetShortArrayRegion into a stack buffer for all standard Opus frames (<= 4096 shorts)
-    // to avoid heap allocations and ART GC pinning while acquiring producerMutex_.
-    constexpr jint kStackSamples = 4096;
+    // Copy via GetShortArrayRegion into a stack buffer for all standard Opus frames
+    // (up to 7.1 surround @ 20 ms = 7680 shorts <= 8192) to avoid per-packet heap allocations.
+    constexpr jint kStackSamples = 8192;
     if (length <= kStackSamples) {
         jshort stackBuf[kStackSamples];
         env->GetShortArrayRegion(audioData, 0, length, stackBuf);

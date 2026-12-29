@@ -47,7 +47,8 @@ Java_com_limelight_binding_video_VulkanVideoBridge_nativeCreate(
         jobject surface, jint surfaceW, jint surfaceH, jint videoW, jint videoH,
         jstring pipelineCachePath,
         jint upscalerMode, jfloat sharpness01,
-        jboolean debanding, jboolean fakeHdr, jboolean stretchVideo) {
+        jboolean debanding, jboolean fakeHdr, jboolean stretchVideo,
+        jboolean allowFrameDrop, jint colorSpaceHint, jboolean fullRangeHint) {
     if (!surface) {
         return 0;
     }
@@ -71,7 +72,8 @@ Java_com_limelight_binding_video_VulkanVideoBridge_nativeCreate(
     initCfg.stretchVideo = (stretchVideo == JNI_TRUE);
 
     auto* presenter = new ZenithVulkanPresenter(
-            win, surfaceW, surfaceH, videoW, videoH, cachePath, initCfg);
+            win, surfaceW, surfaceH, videoW, videoH, cachePath, initCfg,
+            allowFrameDrop == JNI_TRUE, colorSpaceHint, fullRangeHint == JNI_TRUE);
     if (!presenter->initialize()) {
         delete presenter;
         return 0;
@@ -111,6 +113,15 @@ Java_com_limelight_binding_video_VulkanVideoBridge_nativeSetConfig(
 }
 
 JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_VulkanVideoBridge_nativeSetColorMetadata(
+        JNIEnv* /* env */, jclass /* clazz */, jlong handle,
+        jint colorSpaceHint, jboolean fullRangeHint) {
+    if (auto* p = fromHandle(handle)) {
+        p->setColorMetadata(colorSpaceHint, fullRangeHint == JNI_TRUE);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_limelight_binding_video_VulkanVideoBridge_nativeSetWarmupTier(
         JNIEnv* /* env */, jclass /* clazz */, jlong handle, jint tier) {
     if (auto* p = fromHandle(handle)) {
@@ -121,7 +132,7 @@ Java_com_limelight_binding_video_VulkanVideoBridge_nativeSetWarmupTier(
 JNIEXPORT jboolean JNICALL
 Java_com_limelight_binding_video_VulkanVideoBridge_nativeRenderFrame(
         JNIEnv* env, jclass /* clazz */, jlong handle,
-        jobject hardwareBuffer, jint srcW, jint srcH) {
+        jobject hardwareBuffer, jint cropLeft, jint cropTop, jint cropRight, jint cropBottom) {
     auto* p = fromHandle(handle);
     if (!p || !hardwareBuffer) {
         return JNI_FALSE;
@@ -134,14 +145,21 @@ Java_com_limelight_binding_video_VulkanVideoBridge_nativeRenderFrame(
     if (!ahb) {
         return JNI_FALSE;
     }
-    return p->renderFrame(ahb, srcW, srcH) ? JNI_TRUE : JNI_FALSE;
+    return p->renderFrame(ahb, cropLeft, cropTop, cropRight, cropBottom) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jfloat JNICALL
 Java_com_limelight_binding_video_VulkanVideoBridge_nativeGetLastFrameGpuMs(
         JNIEnv* /* env */, jclass /* clazz */, jlong handle) {
     auto* p = fromHandle(handle);
-    return p ? p->getLastFrameGpuMs() : 0.0f;
+    return p ? p->getLastFrameGpuMs() : -1.0f;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_limelight_binding_video_VulkanVideoBridge_nativeGetActiveStatusFlags(
+        JNIEnv* /* env */, jclass /* clazz */, jlong handle) {
+    auto* p = fromHandle(handle);
+    return p ? p->getActiveStatusFlags() : 0;
 }
 
 JNIEXPORT void JNICALL

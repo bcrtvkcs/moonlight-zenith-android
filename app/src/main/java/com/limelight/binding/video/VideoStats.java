@@ -15,6 +15,7 @@ class VideoStats {
     long displayedFrameAgeUs;
     int displayedFramesCount;
     long totalTimeMs;
+    long totalTimeUs;
     int totalFrames;
     int totalFramesReceived;
     int totalFramesRendered;
@@ -35,6 +36,57 @@ class VideoStats {
 
     VideoStats(int maxIntervalSamples) {
         this.frameIntervalsNs = new long[Math.max(1, maxIntervalSamples)];
+    }
+
+    synchronized void recordFrameLoss(int lost) {
+        if (lost > 0) {
+            this.framesLost += lost;
+            this.totalFrames += lost;
+            this.frameLossEvents++;
+        }
+    }
+
+    synchronized void recordHostProcessingLatency(char latency) {
+        if (latency != 0) {
+            if (this.minHostProcessingLatency != 0) {
+                this.minHostProcessingLatency = (char) Math.min(this.minHostProcessingLatency, latency);
+            } else {
+                this.minHostProcessingLatency = latency;
+            }
+            this.framesWithHostProcessingLatency += 1;
+        }
+        this.maxHostProcessingLatency = (char) Math.max(this.maxHostProcessingLatency, latency);
+        this.totalHostProcessingLatency += latency;
+    }
+
+    synchronized void recordFrameReceived(long receiveDelayUs) {
+        this.totalFramesReceived++;
+        this.totalFrames++;
+        if (receiveDelayUs > 0 && receiveDelayUs < 1_000_000L) {
+            this.totalTimeUs += receiveDelayUs;
+            this.totalTimeMs += receiveDelayUs / 1000L;
+        }
+    }
+
+    synchronized void recordFrameRendered() {
+        this.totalFramesRendered++;
+    }
+
+    synchronized void recordTotalTimeUs(long durationUs) {
+        if (durationUs >= 0 && durationUs < 1_000_000L) {
+            this.totalTimeUs += durationUs;
+            this.totalTimeMs += durationUs / 1000L;
+        }
+    }
+
+    synchronized float getAverageEndToEndLatencyMs() {
+        if (totalFramesReceived <= 0) {
+            return 0f;
+        }
+        if (totalTimeUs > 0) {
+            return (float) ((double) totalTimeUs / 1000.0 / totalFramesReceived);
+        }
+        return (float) totalTimeMs / totalFramesReceived;
     }
 
     synchronized void recordDecodeTimeUs(long decodeTimeUs) {
@@ -115,6 +167,7 @@ class VideoStats {
             this.displayedFrameAgeUs += other.displayedFrameAgeUs;
             this.displayedFramesCount += other.displayedFramesCount;
             this.totalTimeMs += other.totalTimeMs;
+            this.totalTimeUs += other.totalTimeUs;
             this.totalFrames += other.totalFrames;
             this.totalFramesReceived += other.totalFramesReceived;
             this.totalFramesRendered += other.totalFramesRendered;
@@ -149,6 +202,7 @@ class VideoStats {
             this.displayedFrameAgeUs = other.displayedFrameAgeUs;
             this.displayedFramesCount = other.displayedFramesCount;
             this.totalTimeMs = other.totalTimeMs;
+            this.totalTimeUs = other.totalTimeUs;
             this.totalFrames = other.totalFrames;
             this.totalFramesReceived = other.totalFramesReceived;
             this.totalFramesRendered = other.totalFramesRendered;
@@ -176,6 +230,7 @@ class VideoStats {
         this.displayedFrameAgeUs = 0;
         this.displayedFramesCount = 0;
         this.totalTimeMs = 0;
+        this.totalTimeUs = 0;
         this.totalFrames = 0;
         this.totalFramesReceived = 0;
         this.totalFramesRendered = 0;

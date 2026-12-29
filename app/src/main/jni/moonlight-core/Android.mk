@@ -101,7 +101,8 @@ LOCAL_CFLAGS := -DHAS_SOCKLEN_T=1 -DLC_ANDROID -DHAVE_CLOCK_GETTIME=1
 ifeq ($(NDK_DEBUG),1)
 LOCAL_CFLAGS += -DLC_DEBUG
 else
-LOCAL_CFLAGS += -O3
+LOCAL_CFLAGS += -O3 -fvisibility=hidden -flto=thin
+LOCAL_LDFLAGS += -flto=thin
 endif
 
 LOCAL_LDLIBS := -llog
