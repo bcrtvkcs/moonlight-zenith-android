@@ -98,6 +98,10 @@ public class PreferenceConfiguration {
     public static final String PIP_CONTROLS_TRACK = "track";
     public static final String DEFAULT_PIP_CONTROLS = PIP_CONTROLS_TRACK;
     private static final String ENABLE_PERF_OVERLAY_STRING = "checkbox_enable_perf_overlay";
+    public static final String PERF_OVERLAY_STYLE_PREF_STRING = "list_perf_overlay_style";
+    public static final String PERF_OVERLAY_STYLE_DETAILED = "detailed";
+    public static final String PERF_OVERLAY_STYLE_COMPACT = "compact";
+    public static final String DEFAULT_PERF_OVERLAY_STYLE = PERF_OVERLAY_STYLE_DETAILED;
     private static final String BIND_ALL_USB_STRING = "checkbox_usb_bind_all";
     private static final String MOUSE_EMULATION_STRING = "checkbox_mouse_emulation";
     private static final String ANALOG_SCROLLING_PREF_STRING = "analog_scrolling";
@@ -219,6 +223,7 @@ public class PreferenceConfiguration {
     public boolean enablePip;
     public String pipControls;
     public boolean enablePerfOverlay;
+    public String perfOverlayStyle;
     public boolean enableLatencyToast;
     public boolean bindAllUsb;
     public boolean mouseEmulation;
@@ -724,6 +729,7 @@ public class PreferenceConfiguration {
         config.enablePip = prefs.getBoolean(ENABLE_PIP_PREF_STRING, DEFAULT_ENABLE_PIP);
         config.pipControls = prefs.getString(PIP_CONTROLS_PREF_STRING, DEFAULT_PIP_CONTROLS);
         config.enablePerfOverlay = prefs.getBoolean(ENABLE_PERF_OVERLAY_STRING, DEFAULT_ENABLE_PERF_OVERLAY);
+        config.perfOverlayStyle = prefs.getString(PERF_OVERLAY_STYLE_PREF_STRING, DEFAULT_PERF_OVERLAY_STYLE);
         config.bindAllUsb = prefs.getBoolean(BIND_ALL_USB_STRING, DEFAULT_BIND_ALL_USB);
         config.mouseEmulation = prefs.getBoolean(MOUSE_EMULATION_STRING, DEFAULT_MOUSE_EMULATION);
         config.mouseNavButtons = prefs.getBoolean(MOUSE_NAV_BUTTONS_STRING, DEFAULT_MOUSE_NAV_BUTTONS);

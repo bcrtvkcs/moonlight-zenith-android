@@ -71,6 +71,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.preference.PreferenceManager;
 import android.util.Log;
 import android.util.Rational;
@@ -301,6 +302,11 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                         View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+
+        // Request minimal display post-processing (ALLM / Game Mode) on Android 11+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setPreferMinimalPostProcessing(true);
+        }
 
         // Listen for UI visibility events
         getWindow().getDecorView().setOnSystemUiVisibilityChangeListener(this);
@@ -1178,6 +1184,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     private float prepareDisplayForRendering() {
         Display display = UiHelper.getDisplay(this);
         WindowManager.LayoutParams windowLayoutParams = getWindow().getAttributes();
+        boolean isTvDevice = getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEVISION) ||
+                getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+        boolean isExternalDisplay = display.getDisplayId() != Display.DEFAULT_DISPLAY;
         float displayRefreshRate;
 
         // On M, we can explicitly set the optimal display mode
@@ -1272,9 +1281,12 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 // If we only changed refresh rate and we're on an OS that supports Surface.setFrameRate()
                 // use that instead of using preferredDisplayModeId to avoid the possibility of triggering
                 // bugs that can cause the system to switch from 4K60 to 4K24 on Chromecast 4K.
+                // On non-TV external high-refresh displays (USB-C / HDMI monitors), still apply
+                // preferredDisplayModeId so the display isn't clamped at 60 Hz when setFrameRate() is ignored.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
                         display.getMode().getPhysicalWidth() != bestMode.getPhysicalWidth() ||
-                        display.getMode().getPhysicalHeight() != bestMode.getPhysicalHeight()) {
+                        display.getMode().getPhysicalHeight() != bestMode.getPhysicalHeight() ||
+                        (isExternalDisplay && !isTvDevice)) {
                     // Apply the display mode change
                     windowLayoutParams.preferredDisplayModeId = bestMode.getModeId();
                     getWindow().setAttributes(windowLayoutParams);
@@ -1344,11 +1356,17 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         // Set the desired refresh rate that will get passed into setFrameRate() later
         desiredRefreshRate = displayRefreshRate;
 
-        if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEVISION) ||
-                getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+        PowerManager powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        boolean isPowerSaveMode = powerManager != null && powerManager.isPowerSaveMode();
+
+        if (isTvDevice) {
             // TVs may take a few moments to switch refresh rates, and we can probably assume
             // it will be eventually activated.
             // TODO: Improve this
+            return displayRefreshRate;
+        } else if (!isPowerSaveMode && (isExternalDisplay || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)) {
+            // On external high-refresh displays and Android 12+ LTPO displays where Surface.setFrameRate()
+            // will switch the refresh rate on surfaceCreated(), don't clamp to the pre-switch idle Hz.
             return displayRefreshRate;
         } else {
             // Use the lower of the current refresh rate and the selected refresh rate.

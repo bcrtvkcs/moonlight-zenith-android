@@ -1544,6 +1544,26 @@ public class StreamSettings extends AppCompatActivity {
 
             if (!PreferenceConfiguration.readPreferences(this.getActivity()).unlockFps) {
                 // We give some extra room in case the FPS is rounded down
+                if (maxSupportedFps < 163) {
+                    removeValue(PreferenceConfiguration.FPS_PREF_STRING, "165", new Runnable() {
+                        @Override
+                        public void run() {
+                            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(SettingsFragment.this.getActivity());
+                            setValue(PreferenceConfiguration.FPS_PREF_STRING, "144");
+                            resetBitrateToDefault(prefs, null, null);
+                        }
+                    });
+                }
+                if (maxSupportedFps < 142) {
+                    removeValue(PreferenceConfiguration.FPS_PREF_STRING, "144", new Runnable() {
+                        @Override
+                        public void run() {
+                            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(SettingsFragment.this.getActivity());
+                            setValue(PreferenceConfiguration.FPS_PREF_STRING, "120");
+                            resetBitrateToDefault(prefs, null, null);
+                        }
+                    });
+                }
                 if (maxSupportedFps < 118) {
                     removeValue(PreferenceConfiguration.FPS_PREF_STRING, "120", new Runnable() {
                         @Override
@@ -1555,7 +1575,6 @@ public class StreamSettings extends AppCompatActivity {
                     });
                 }
                 if (maxSupportedFps < 88) {
-                    // 1080p is unsupported
                     removeValue(PreferenceConfiguration.FPS_PREF_STRING, "90", new Runnable() {
                         @Override
                         public void run() {

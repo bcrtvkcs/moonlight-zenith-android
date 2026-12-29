@@ -28,7 +28,7 @@
             android:key="seekbar_bitrate_kbps"
             android:dialogMessage="@string/summary_seekbar_bitrate"
             seekbar:min="500"
-            android:max="150000"
+            android:max="500000"
             seekbar:step="500"
             seekbar:keyStep="1000"
             seekbar:divisor="1000"
@@ -473,6 +473,14 @@
             android:title="@string/title_enable_perf_overlay"
             android:summary="@string/summary_enable_perf_overlay"
             android:defaultValue="false" />
+        <com.limelight.preferences.M3ListPreference
+            android:key="list_perf_overlay_style"
+            android:dependency="checkbox_enable_perf_overlay"
+            android:title="@string/title_perf_overlay_style"
+            android:summary="@string/summary_perf_overlay_style"
+            android:entries="@array/perf_overlay_style_names"
+            android:entryValues="@array/perf_overlay_style_values"
+            android:defaultValue="detailed" />
         <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_enable_post_stream_toast"
             android:title="@string/title_enable_post_stream_toast"

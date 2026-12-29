@@ -99,6 +99,10 @@
     <string name="perf_overlay_renderingfps">İşleme kare hızı: %1$.2f FPS</string>
     <string name="perf_overlay_netdrops">Ağ bağlantınız tarafından düşen kare sayısı: %1$.2f%%</string>
     <string name="perf_overlay_dectime">Ortalama kod çözme süresi: %1$.2f ms</string>
+    <string name="perf_overlay_one_percent_low">%%1 düşük kare hızı: %1$.2f FPS</string>
+    <string name="perf_overlay_frame_age">Görüntülenen kare yaşı: %1$.2f ms</string>
+    <string name="perf_overlay_compact_line1">%1$s · %2$.1f FPS (%%1 düşük: %3$.1f)</string>
+    <string name="perf_overlay_compact_line2">Ağ: %1$d ms (±%2$d) · Çözme: %3$.1f ms · Yaş: %4$.1f ms · Kayıp: %5$.1f%%</string>
     <string name="applist_menu_resume">Oturumu Sürdür</string>
     <string name="applist_menu_quit">Oturumu Sonlandır</string>
     <string name="applist_menu_quit_and_start">Mevcut Oyundan Çık ve Başlat</string>
@@ -249,6 +253,8 @@
     <string name="fps_60">60 FPS</string>
     <string name="fps_90">90 FPS</string>
     <string name="fps_120">120 FPS</string>
+    <string name="fps_144">144 FPS</string>
+    <string name="fps_165">165 FPS</string>
     <string name="audioconf_stereo">Stereo</string>
     <string name="title_frame_pacing">Video kare ilerleme hızı</string>
     <string name="summary_frame_pacing">Video gecikmesinin ve akıcılığının nasıl dengeleneceğini belirtin</string>
@@ -280,6 +286,10 @@
 \nNot: Bu seçeneğin etkinleştirilmesi, oyun kumandanızın ana bilgisayarda PlayStation denetleyicisi olarak görünmesine neden olabilir.</string>
     <string name="title_enable_perf_overlay">Akış sırasında performans istatistiklerini göster</string>
     <string name="summary_enable_perf_overlay">Akış sırasında gerçek zamanlı akış performansı bilgilerini görüntüleyin</string>
+    <string name="title_perf_overlay_style">Performans katmanı görünümü</string>
+    <string name="summary_perf_overlay_style">Ayrıntılı tam telemetri ile 2 satırlık kompakt HUD arasında seçim yapın</string>
+    <string name="perf_overlay_style_detailed">Ayrıntılı</string>
+    <string name="perf_overlay_style_compact">Kompakt</string>
     <string name="title_theme_mode">Material 3 Tema ve Renkler</string>
     <string name="summary_theme_mode">Material You dinamik duvar kağıdı renkleri veya özel Zenith temaları arasında seçim yapın</string>
     <string name="theme_mode_dynamic">Material You (Dinamik Duvar Kağıdı Rengi)</string>

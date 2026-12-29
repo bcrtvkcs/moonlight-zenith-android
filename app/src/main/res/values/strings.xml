@@ -125,6 +125,10 @@
     <string name="perf_overlay_netdrops">Frames dropped by your network connection: %1$.2f%%</string>
     <string name="perf_overlay_netlatency">Average network latency: %1$d ms (variance: %2$d ms)</string>
     <string name="perf_overlay_dectime">Average decoding time: %1$.2f ms</string>
+    <string name="perf_overlay_one_percent_low">1%% low frame rate: %1$.2f FPS</string>
+    <string name="perf_overlay_frame_age">Displayed frame age: %1$.2f ms</string>
+    <string name="perf_overlay_compact_line1">%1$s · %2$.1f FPS (1%% low: %3$.1f)</string>
+    <string name="perf_overlay_compact_line2">Net: %1$d ms (±%2$d) · Dec: %3$.1f ms · Age: %4$.1f ms · Drop: %5$.1f%%</string>
 
     <!-- AppList activity -->
     <string name="applist_connect_msg">Connecting to PC…</string>
@@ -272,6 +276,10 @@
     <string name="summary_full_range">This will cause loss of detail in light and dark areas if your device doesn\'t properly display full range video content.</string>
     <string name="title_enable_perf_overlay">Show performance stats while streaming</string>
     <string name="summary_enable_perf_overlay">Display real-time stream performance information while streaming</string>
+    <string name="title_perf_overlay_style">Performance overlay layout</string>
+    <string name="summary_perf_overlay_style">Choose between full detailed telemetry and a compact 2-line HUD</string>
+    <string name="perf_overlay_style_detailed">Detailed</string>
+    <string name="perf_overlay_style_compact">Compact</string>
     <string name="title_enable_post_stream_toast">Show latency message after streaming</string>
     <string name="summary_enable_post_stream_toast">Display a latency information message after the stream ends</string>
 
@@ -301,6 +309,8 @@
     <string name="fps_60">60 FPS</string>
     <string name="fps_90">90 FPS</string>
     <string name="fps_120">120 FPS</string>
+    <string name="fps_144">144 FPS</string>
+    <string name="fps_165">165 FPS</string>
 
     <string name="audioconf_stereo">Stereo</string>
     <string name="audioconf_51surround">5.1 Surround Sound</string>

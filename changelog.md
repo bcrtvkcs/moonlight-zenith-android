@@ -4,6 +4,26 @@ All notable changes to **Moonlight Zenith Android** are documented in this file.
 
 ---
 
+## [v3.5.0-zenith] - 2026-12-29
+
+### ⚡ Phase 1: Enhanced Telemetry, High-Hz/Bitrate Unlocks, External Display Fix, ALLM & Native `-O3`
+- **Feat (Upgraded Performance Overlay — Sub-ms Decode Time, Displayed Frame Age & 1% Low FPS):**
+  - Rebuilt `VideoStats` and `MediaCodecDecoderRenderer` frame timing using a zero-allocation nanosecond submission ring buffer to separate true sub-millisecond **Average decoding time** from **Displayed frame age** (incorporating pacing queue delay and `MediaCodec.OnFrameRenderedListener` hardware render timestamps on API 23+).
+  - Added rolling-window **1% low frame rate** calculation over rendered frame intervals.
+  - Added **Performance overlay layout** (`list_perf_overlay_style`: **Detailed** vs. **Compact** 2-line HUD) under Advanced Settings with full Material 3, Liquid Glass, and EN/TR localization parity.
+- **Feat (Higher Bitrate Ceiling & 144/165 FPS Support):**
+  - Raised the video bitrate slider ceiling from `150 Mbps` to **`500 Mbps`** while preserving automatic default bitrate calculation.
+  - Added **`144 FPS`** and **`165 FPS`** entries to the FPS selector (`arrays.xml`, `StreamSettings.java`), automatically filtered on displays below 144/165 Hz unless *Unlock all possible frame rates* is enabled.
+- **Fix & Perf (External >60 Hz Display Handling & Android 11+ ALLM):**
+  - Enabled Android 11+ **ALLM** (`Window.setPreferMinimalPostProcessing(true)`) in `Game.onCreate()` to signal TVs and monitors to enter minimal-latency Game Mode.
+  - Fixed `Game.prepareDisplayForRendering()` so non-TV external high-refresh displays (USB-C / HDMI monitors) apply `preferredDisplayModeId` and Android 12+ LTPO / external displays do not clamp reported refresh rate to stale pre-switch 60 Hz idle values (still respecting Battery Saver mode).
+- **Perf (Native `-O3` Optimization):**
+  - Enabled `-O3` optimization for `moonlight-core` release builds in `app/src/main/jni/moonlight-core/Android.mk`.
+- **Tests:**
+  - Added `VideoStatsTest` JVM unit tests covering sub-ms decode time, displayed frame age fallback, outlier filtering, steady vs. stutter 1% low FPS, and rolling-window merge/copy/clear behavior.
+
+---
+
 ## [v3.4.1-zenith] - 2026-12-29
 
 ### ⚙️ Settings Consistency, Grouping & Material 3 / Liquid Glass Polish

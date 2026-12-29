@@ -24,12 +24,16 @@
         <item>@string/fps_60</item>
         <item>@string/fps_90</item>
         <item>@string/fps_120</item>
+        <item>@string/fps_144</item>
+        <item>@string/fps_165</item>
     </string-array>
     <string-array name="fps_values" translatable="false">
         <item>30</item>
         <item>60</item>
         <item>90</item>
         <item>120</item>
+        <item>144</item>
+        <item>165</item>
     </string-array>
 
     <string-array name="audio_config_names">
@@ -133,6 +137,15 @@
         <item>balanced</item>
         <item>cap-fps</item>
         <item>smoothness</item>
+    </string-array>
+
+    <string-array name="perf_overlay_style_names">
+        <item>@string/perf_overlay_style_detailed</item>
+        <item>@string/perf_overlay_style_compact</item>
+    </string-array>
+    <string-array name="perf_overlay_style_values" translatable="false">
+        <item>detailed</item>
+        <item>compact</item>
     </string-array>
 
     <string-array name="analog_scrolling_names">
