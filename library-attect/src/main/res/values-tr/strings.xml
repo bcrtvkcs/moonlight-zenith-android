@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="on_screen_game_pad">Ekran Kumandası</string>
-    <string name="input_touchscreen_mode">Dokunmatik Mod</string>
+    <string name="input_touchscreen_mode">Dokunmatik</string>
     <string name="input_touchpad_mode">Touchpad Modu</string>
     <string name="toggle_soft_keyboard">Klavyeyi Aç/Kapat</string>
     <string name="virtual_key_esc">ESC</string>

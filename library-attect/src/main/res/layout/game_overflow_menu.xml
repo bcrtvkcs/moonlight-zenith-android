@@ -153,38 +153,18 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1.8"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_primary_chip_bg"
+                        android:background="@drawable/m3_overflow_chip_bg"
                         android:clickable="true"
                         android:focusable="true">
 
                         <TextView
+                            android:id="@+id/touchScreenModeText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_centerInParent="true"
                             android:text="@string/input_touchscreen_mode"
-                            android:textStyle="bold"
                             android:textSize="12sp"
-                            android:textColor="?attr/colorOnSecondaryContainer" />
-                    </RelativeLayout>
-
-                    <RelativeLayout
-                        android:id="@+id/touchPadModeMenu"
-                        android:layout_width="0dp"
-                        android:layout_height="@dimen/game_overflow_menu_height"
-                        android:layout_weight="1.8"
-                        android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_primary_chip_bg"
-                        android:clickable="true"
-                        android:focusable="true">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_centerInParent="true"
-                            android:text="@string/input_touchpad_mode"
-                            android:textStyle="bold"
-                            android:textSize="12sp"
-                            android:textColor="?attr/colorOnSecondaryContainer" />
+                            android:textColor="?attr/colorOnSurface" />
                     </RelativeLayout>
 
                     <RelativeLayout

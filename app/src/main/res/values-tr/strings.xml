@@ -129,6 +129,10 @@
     <string name="title_fps_list">Video kare hızı</string>
     <string name="title_seekbar_bitrate">Video bit hızı</string>
     <string name="summary_checkbox_touchscreen_trackpad">Etkinleştirilirse, dokunmatik ekran bir dokunmatik fare gibi davranır. Devre dışı bırakılırsa, dokunmatik ekran doğrudan fare imlecini kontrol eder.</string>
+    <string name="title_checkbox_pinch_to_zoom">İki parmakla yakınlaştırma</string>
+    <string name="summary_checkbox_pinch_to_zoom">Düşey kaydırmayı bozmadan yatay veya çapraz iki parmak sıkıştırma/genişletme ile görüntüyü yakınlaştır</string>
+    <string name="title_checkbox_inertial_scroll">Ataletli iki parmakla kaydırma</string>
+    <string name="summary_checkbox_inertial_scroll">Touchpad modunda parmakları bıraktıktan sonra kaydırmanın kademeli yavaşlayarak devam etmesini sağla</string>
     <string name="conn_establishing_msg">Bağlantı başlatılıyor</string>
     <string name="conn_metered">Uyarı: Aktif ağ bağlantınız ölçülüdür!</string>
     <string name="conn_client_latency">Ortalama kare kod çözme gecikmesi:</string>

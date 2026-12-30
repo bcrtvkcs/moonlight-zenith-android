@@ -136,7 +136,11 @@ public class PreferenceConfiguration {
     private static final String VIBRATE_FALLBACK_PREF_STRING = "checkbox_vibrate_fallback";
     private static final String VIBRATE_FALLBACK_STRENGTH_PREF_STRING = "seekbar_vibrate_fallback_strength";
     private static final String FLIP_FACE_BUTTONS_PREF_STRING = "checkbox_flip_face_buttons";
-    private static final String TOUCHSCREEN_TRACKPAD_PREF_STRING = "checkbox_touchscreen_trackpad";
+    public static final String TOUCHSCREEN_TRACKPAD_PREF_STRING = "checkbox_touchscreen_trackpad";
+    public static final String PINCH_TO_ZOOM_PREF_STRING = "checkbox_pinch_to_zoom";
+    public static final String INERTIAL_SCROLL_PREF_STRING = "checkbox_inertial_scroll";
+    public static final boolean DEFAULT_PINCH_TO_ZOOM = true;
+    public static final boolean DEFAULT_INERTIAL_SCROLL = true;
     public static final String TOUCH_MOUSE_SPEED_PREF_STRING = "seekbar_touch_mouse_speed";
     public static final String PHYSICAL_MOUSE_SPEED_PREF_STRING = "seekbar_physical_mouse_speed";
     public static final String GAMEPAD_MOUSE_SPEED_PREF_STRING = "seekbar_gamepad_mouse_speed";
@@ -273,6 +277,8 @@ public class PreferenceConfiguration {
     public boolean nativeTouchLongPress;
     public int nativeTouchLongPressDuration;
     public boolean touchscreenTrackpad;
+    public boolean pinchToZoom;
+    public boolean inertialScroll;
     public int touchMouseSpeedTenths;
     public int physicalMouseSpeedTenths;
     public int gamepadMouseSpeedTenths;
@@ -797,6 +803,8 @@ public class PreferenceConfiguration {
         config.nativeTouchLongPress = prefs.getBoolean(NATIVE_TOUCH_LONG_PRESS_PREF_STRING, DEFAULT_NATIVE_TOUCH_LONG_PRESS);
         config.nativeTouchLongPressDuration = Integer.parseInt(prefs.getString(NATIVE_TOUCH_LONG_PRESS_DURATION_PREF_STRING, String.valueOf(DEFAULT_NATIVE_TOUCH_LONG_PRESS_DURATION)));
         config.touchscreenTrackpad = prefs.getBoolean(TOUCHSCREEN_TRACKPAD_PREF_STRING, DEFAULT_TOUCHSCREEN_TRACKPAD);
+        config.pinchToZoom = prefs.getBoolean(PINCH_TO_ZOOM_PREF_STRING, DEFAULT_PINCH_TO_ZOOM);
+        config.inertialScroll = prefs.getBoolean(INERTIAL_SCROLL_PREF_STRING, DEFAULT_INERTIAL_SCROLL);
         config.touchMouseSpeedTenths = prefs.getInt(TOUCH_MOUSE_SPEED_PREF_STRING, DEFAULT_MOUSE_SPEED_TENTHS);
         config.physicalMouseSpeedTenths = prefs.getInt(PHYSICAL_MOUSE_SPEED_PREF_STRING, DEFAULT_MOUSE_SPEED_TENTHS);
         config.gamepadMouseSpeedTenths = prefs.getInt(GAMEPAD_MOUSE_SPEED_PREF_STRING, DEFAULT_MOUSE_SPEED_TENTHS);

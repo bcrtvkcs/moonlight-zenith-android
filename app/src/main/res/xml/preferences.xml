@@ -210,6 +210,17 @@
             android:title="@string/title_checkbox_touchscreen_trackpad"
             android:summary="@string/summary_checkbox_touchscreen_trackpad"
             android:defaultValue="true" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_pinch_to_zoom"
+            android:title="@string/title_checkbox_pinch_to_zoom"
+            android:summary="@string/summary_checkbox_pinch_to_zoom"
+            android:defaultValue="true" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_inertial_scroll"
+            android:dependency="checkbox_touchscreen_trackpad"
+            android:title="@string/title_checkbox_inertial_scroll"
+            android:summary="@string/summary_checkbox_inertial_scroll"
+            android:defaultValue="true" />
         <com.limelight.preferences.SeekBarPreference
             android:key="seekbar_touch_mouse_speed"
             android:dialogMessage="@string/summary_seekbar_touch_mouse_speed"

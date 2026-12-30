@@ -339,15 +339,19 @@ private fun AttectGlassMenuScreen(
         entered = true
     }
 
-    val row1 = remember {
+    val row1 = remember(quickState.touchscreenModeEnabled) {
         listOf(
             AttectGlassButtonSpec(AttectR.string.virtual_key_esc, actionId = GameAttectActivity.ACTION_ESC, weight = 0.85f, tone = AttectChipTone.PRIMARY),
             AttectGlassButtonSpec(AttectR.string.virtual_key_win, actionId = GameAttectActivity.ACTION_WIN, weight = 0.85f, tone = AttectChipTone.PRIMARY),
             AttectGlassButtonSpec(AttectR.string.virtual_key_system_menu, actionId = GameAttectActivity.ACTION_SYSTEM_MENU, weight = 1.15f),
             AttectGlassButtonSpec(AttectR.string.virtual_mouse_middle_key, actionId = GameAttectActivity.ACTION_MIDDLE_MOUSE, weight = 1.0f),
             AttectGlassButtonSpec(AttectR.string.on_screen_game_pad, actionId = GameAttectActivity.ACTION_ONSCREEN_GAMEPAD, weight = 1.45f, tone = AttectChipTone.PRIMARY),
-            AttectGlassButtonSpec(AttectR.string.input_touchscreen_mode, actionId = GameAttectActivity.ACTION_TOUCHSCREEN_MODE, weight = 1.45f, tone = AttectChipTone.PRIMARY),
-            AttectGlassButtonSpec(AttectR.string.input_touchpad_mode, actionId = GameAttectActivity.ACTION_TOUCHPAD_MODE, weight = 1.45f, tone = AttectChipTone.PRIMARY),
+            AttectGlassButtonSpec(
+                labelRes = AttectR.string.input_touchscreen_mode,
+                actionId = GameAttectActivity.ACTION_TOUCHSCREEN_MODE,
+                weight = 1.45f,
+                tone = if (quickState.touchscreenModeEnabled) AttectChipTone.PRIMARY else AttectChipTone.STANDARD
+            ),
             AttectGlassButtonSpec(AttectR.string.toggle_soft_keyboard, actionId = GameAttectActivity.ACTION_TOGGLE_KEYBOARD, weight = 1.45f, tone = AttectChipTone.PRIMARY)
         )
     }

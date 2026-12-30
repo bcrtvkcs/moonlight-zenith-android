@@ -28,6 +28,10 @@ public class RelativeTouchContext implements TouchContext {
     private int pointerCount;
     private int maxPointerCountInGesture;
 
+    public interface ZoomScaleProvider {
+        float getZoomScale();
+    }
+
     private final NvConnection conn;
     private final int actionIndex;
     private final int referenceWidth;
@@ -35,6 +39,7 @@ public class RelativeTouchContext implements TouchContext {
     private final View targetView;
     private final PreferenceConfiguration prefConfig;
     private final Handler handler;
+    private ZoomScaleProvider zoomScaleProvider;
 
     private final Runnable dragTimerRunnable = new Runnable() {
         @Override
@@ -118,6 +123,39 @@ public class RelativeTouchContext implements TouchContext {
         this.targetView = view;
         this.prefConfig = prefConfig;
         this.handler = new Handler(Looper.getMainLooper());
+    }
+
+    public void setZoomScaleProvider(ZoomScaleProvider provider) {
+        this.zoomScaleProvider = provider;
+    }
+
+    public void resetScrollScaler() {
+        scrollScaler.reset();
+    }
+
+    /**
+     * Sends a high-resolution vertical scroll increment computed from an arbitrated
+     * two-finger vertical drag delta (in untransformed pixels), and feeds the same
+     * scroll units into the optional {@link ScrollMomentumController}.
+     */
+    public void sendArbitratedScrollDelta(float rawDeltaYPx,
+                                          long eventTimeMs,
+                                          ScrollMomentumController momentumController) {
+        if (viewHeight <= 0) {
+            viewHeight = targetView.getHeight();
+            if (viewHeight <= 0) {
+                return;
+            }
+        }
+        double scrollYFactor = SCROLL_REFERENCE_VERT_RES / (double) viewHeight;
+        short scrollDeltaY = scrollScaler.scaleY(rawDeltaYPx, scrollYFactor);
+        if (scrollDeltaY != 0) {
+            short units = (short) (scrollDeltaY * SCROLL_SPEED_FACTOR);
+            conn.sendMouseHighResScroll(units);
+            if (momentumController != null) {
+                momentumController.recordSample(eventTimeMs, units);
+            }
+        }
     }
 
     @Override
@@ -314,6 +352,12 @@ public class RelativeTouchContext implements TouchContext {
                     }
 
                     double speedMultiplier = prefConfig.getTouchMouseSpeedMultiplier();
+                    if (absoluteMode && zoomScaleProvider != null) {
+                        float zoomScale = zoomScaleProvider.getZoomScale();
+                        if (zoomScale > 1.001f) {
+                            speedMultiplier /= zoomScale;
+                        }
+                    }
                     double effectiveXFactor = MouseSpeedScaler.computeTouchScaleFactor(
                             referenceWidth, viewWidth, absoluteMode, speedMultiplier);
                     double effectiveYFactor = MouseSpeedScaler.computeTouchScaleFactor(

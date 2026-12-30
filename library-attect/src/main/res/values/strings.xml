@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="on_screen_game_pad">OnScreenGamePad</string>
-    <string name="input_touchscreen_mode">TouchScreen Mode</string>
+    <string name="input_touchscreen_mode">Touchscreen</string>
     <string name="input_touchpad_mode">TouchPad Mode</string>
     <string name="toggle_soft_keyboard">Toggle Keyboard</string>
     <string name="virtual_key_esc">ESC</string>

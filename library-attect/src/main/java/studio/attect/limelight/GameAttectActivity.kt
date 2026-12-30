@@ -24,6 +24,7 @@ abstract class GameAttectActivity : Activity() {
     data class QuickSettingsState(
         val smartKeyboardEnabled: Boolean = false,
         val remoteDesktopMouseEnabled: Boolean = false,
+        val touchscreenModeEnabled: Boolean = false,
         val clientAudioEnabled: Boolean = true,
         val hostAudioEnabled: Boolean = false,
         val audioOutputShortLabel: String = "",
@@ -54,6 +55,7 @@ abstract class GameAttectActivity : Activity() {
     var onAudioOutputApplied: ((clientEnabled: Boolean, hostEnabled: Boolean) -> Unit)? = null
     var onToggleSmartKeyboardRequested: (() -> Unit)? = null
     var onToggleRemoteMouseRequested: (() -> Unit)? = null
+    var onToggleTouchscreenModeRequested: (() -> Unit)? = null
     var onKeyboardLayoutDialogRequested: (() -> Unit)? = null
     var onKeyboardLayoutSelected: ((layoutValue: String) -> Unit)? = null
     var onVideoUpscalerDialogRequested: (() -> Unit)? = null
@@ -74,7 +76,7 @@ abstract class GameAttectActivity : Activity() {
     private lateinit var virtualMouseMiddleButton: RelativeLayout
     private lateinit var onScreenGamePad: RelativeLayout
     private lateinit var touchScreenModeMenu: RelativeLayout
-    private lateinit var touchPadModeMenu: RelativeLayout
+    private lateinit var touchScreenModeText: TextView
     private lateinit var toggleSoftKeyboardMenu: RelativeLayout
 
     private lateinit var virtualKeyExitProgram: RelativeLayout
@@ -150,6 +152,13 @@ abstract class GameAttectActivity : Activity() {
             if (s.remoteDesktopMouseEnabled) R.drawable.m3_overflow_primary_chip_bg else R.drawable.m3_overflow_chip_bg
         )
         quickRemoteMouseText.setTypeface(null, if (s.remoteDesktopMouseEnabled) Typeface.BOLD else Typeface.NORMAL)
+
+        if (::touchScreenModeMenu.isInitialized && ::touchScreenModeText.isInitialized) {
+            touchScreenModeMenu.setBackgroundResource(
+                if (s.touchscreenModeEnabled) R.drawable.m3_overflow_primary_chip_bg else R.drawable.m3_overflow_chip_bg
+            )
+            touchScreenModeText.setTypeface(null, if (s.touchscreenModeEnabled) Typeface.BOLD else Typeface.NORMAL)
+        }
 
         val upscalerBase = getString(R.string.quick_video_upscaler)
         quickVideoUpscalerText.text = if (s.upscalerShortLabel.isNotEmpty()) {
@@ -243,12 +252,14 @@ abstract class GameAttectActivity : Activity() {
             ACTION_MIDDLE_MOUSE -> pressMouseKey(MOUSE_BUTTON_MIDDLE)
             ACTION_ONSCREEN_GAMEPAD -> virtualControllerShowRef?.invoke()
             ACTION_TOUCHSCREEN_MODE -> {
-                nativeTouchEventMode = true
-                updateTouchscreenTrackpadRef?.invoke(false)
-            }
-            ACTION_TOUCHPAD_MODE -> {
-                nativeTouchEventMode = false
-                updateTouchscreenTrackpadRef?.invoke(true)
+                val toggleHandler = onToggleTouchscreenModeRequested
+                if (toggleHandler != null) {
+                    toggleHandler.invoke()
+                } else {
+                    val enableTouchscreen = !nativeTouchEventMode
+                    nativeTouchEventMode = enableTouchscreen
+                    updateTouchscreenTrackpadRef?.invoke(!enableTouchscreen)
+                }
             }
             ACTION_TOGGLE_KEYBOARD -> toggleSoftKeyboardRunnerRef?.invoke()
             ACTION_EXIT_PROGRAM -> pressKeys(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_F4)
@@ -306,7 +317,7 @@ abstract class GameAttectActivity : Activity() {
         virtualMouseMiddleButton = appendView.findViewById(R.id.virtualMouseMiddleButton)
         onScreenGamePad = appendView.findViewById(R.id.onScreenGamePad)
         touchScreenModeMenu = appendView.findViewById(R.id.touchScreenModeMenu)
-        touchPadModeMenu = appendView.findViewById(R.id.touchPadModeMenu)
+        touchScreenModeText = appendView.findViewById(R.id.touchScreenModeText)
         toggleSoftKeyboardMenu = appendView.findViewById(R.id.toggleSoftKeyboardMenu)
 
         virtualKeyExitProgram = appendView.findViewById(R.id.virtualKeyExitProgram)
@@ -392,10 +403,6 @@ abstract class GameAttectActivity : Activity() {
         }
         touchScreenModeMenu.setOnClickListener {
             performAttectAction(ACTION_TOUCHSCREEN_MODE)
-            toggleOverflowMenu()
-        }
-        touchPadModeMenu.setOnClickListener {
-            performAttectAction(ACTION_TOUCHPAD_MODE)
             toggleOverflowMenu()
         }
         toggleSoftKeyboardMenu.setOnClickListener {

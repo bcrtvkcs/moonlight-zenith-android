@@ -482,6 +482,42 @@ public class NvConnection {
         }).start();
     }
     
+    public interface CursorPositionListener {
+        void onAbsoluteCursorPositionChanged(float normX, float normY);
+    }
+
+    private volatile float absCursorNormX = 0.5f;
+    private volatile float absCursorNormY = 0.5f;
+    private volatile CursorPositionListener cursorPositionListener;
+
+    public void setCursorPositionListener(CursorPositionListener listener) {
+        this.cursorPositionListener = listener;
+    }
+
+    public float getAbsoluteCursorNormX() {
+        return absCursorNormX;
+    }
+
+    public float getAbsoluteCursorNormY() {
+        return absCursorNormY;
+    }
+
+    private void updateMirroredAbsoluteCursor(int x, int y, short referenceWidth, short referenceHeight) {
+        if (referenceWidth <= 1 || referenceHeight <= 1) {
+            return;
+        }
+        int clampedX = Math.max(0, Math.min(x, referenceWidth - 1));
+        int clampedY = Math.max(0, Math.min(y, referenceHeight - 1));
+        float normX = clampedX / (float) (referenceWidth - 1);
+        float normY = clampedY / (float) (referenceHeight - 1);
+        absCursorNormX = normX;
+        absCursorNormY = normY;
+        CursorPositionListener listener = cursorPositionListener;
+        if (listener != null) {
+            listener.onAbsoluteCursorPositionChanged(normX, normY);
+        }
+    }
+
     public void sendMouseMove(final short deltaX, final short deltaY)
     {
         if (!isMonkey) {
@@ -492,6 +528,7 @@ public class NvConnection {
     public void sendMousePosition(short x, short y, short referenceWidth, short referenceHeight)
     {
         if (!isMonkey) {
+            updateMirroredAbsoluteCursor(x, y, referenceWidth, referenceHeight);
             MoonBridge.sendMousePosition(x, y, referenceWidth, referenceHeight);
         }
     }
@@ -499,6 +536,13 @@ public class NvConnection {
     public void sendMouseMoveAsMousePosition(short deltaX, short deltaY, short referenceWidth, short referenceHeight)
     {
         if (!isMonkey) {
+            if (referenceWidth > 1 && referenceHeight > 1) {
+                int oldX = (int) (absCursorNormX * referenceWidth);
+                int oldY = (int) (absCursorNormY * referenceHeight);
+                int nextX = Math.max(0, Math.min(oldX + deltaX, referenceWidth));
+                int nextY = Math.max(0, Math.min(oldY + deltaY, referenceHeight));
+                updateMirroredAbsoluteCursor(nextX, nextY, referenceWidth, referenceHeight);
+            }
             MoonBridge.sendMouseMoveAsMousePosition(deltaX, deltaY, referenceWidth, referenceHeight);
         }
     }

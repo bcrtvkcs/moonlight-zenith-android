@@ -13,6 +13,9 @@ import com.limelight.binding.input.capture.InputCaptureManager;
 import com.limelight.binding.input.capture.InputCaptureProvider;
 import com.limelight.binding.input.touch.AbsoluteTouchContext;
 import com.limelight.binding.input.touch.RelativeTouchContext;
+import com.limelight.binding.input.touch.ScrollMomentumController;
+import com.limelight.binding.input.touch.StreamZoomController;
+import com.limelight.binding.input.touch.TwoFingerGestureArbitrator;
 import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.binding.input.evdev.EvdevListener;
 import com.limelight.binding.input.touch.TouchContext;
@@ -134,6 +137,14 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     private long threeFingerDownTime = 0;
     private final float[] touchScratchCoords = new float[2];
     private final float[] touchScratchContactArea = new float[2];
+    private final float[] parentTouchScratch0 = new float[2];
+    private final float[] parentTouchScratch1 = new float[2];
+    private final float[] zoomLocalScratch = new float[2];
+    private View backgroundTouchView;
+    private TwoFingerGestureArbitrator twoFingerArbitrator;
+    private final TwoFingerGestureArbitrator.MoveResult twoFingerMoveResult = new TwoFingerGestureArbitrator.MoveResult();
+    private final StreamZoomController streamZoomController = new StreamZoomController();
+    private ScrollMomentumController scrollMomentumController;
 
     private final MouseSpeedScaler physicalMouseScaler = new MouseSpeedScaler();
     private final MouseSpeedScaler evdevMouseScaler = new MouseSpeedScaler();
@@ -409,8 +420,15 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         // to work on areas outside of the StreamView itself. We use a separate View
         // for this rather than just handling it at the Activity level, because that
         // allows proper touch splitting, which the OSC relies upon.
-        View backgroundTouchView = findViewById(R.id.backgroundTouchView);
+        backgroundTouchView = findViewById(R.id.backgroundTouchView);
         backgroundTouchView.setOnTouchListener(this);
+        View.OnLayoutChangeListener zoomLayoutListener = (v, l, t, r, b, ol, ot, or, ob) -> {
+            if ((r - l) != (or - ol) || (b - t) != (ob - ot) || l != ol || t != ot) {
+                streamZoomController.applyToView(streamView, backgroundTouchView);
+            }
+        };
+        streamView.addOnLayoutChangeListener(zoomLayoutListener);
+        backgroundTouchView.addOnLayoutChangeListener(zoomLayoutListener);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // Request unbuffered input event dispatching for all input classes we handle here.
@@ -701,16 +719,32 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         InputManager inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
         inputManager.registerInputDeviceListener(keyboardTranslator, null);
 
-        // Initialize touch contexts
-        for (int i = 0; i < touchContextMap.length; i++) {
-            if (!prefConfig.touchscreenTrackpad) {
-                touchContextMap[i] = new AbsoluteTouchContext(conn, i, streamView);
-            } else {
-                touchContextMap[i] = new RelativeTouchContext(conn, i,
-                        prefConfig.width, prefConfig.height,
-                        streamView, prefConfig);
+        twoFingerArbitrator = new TwoFingerGestureArbitrator(getResources().getDisplayMetrics().density);
+        scrollMomentumController = new ScrollMomentumController(deltaUnits -> {
+            if (conn != null) {
+                conn.sendMouseHighResScroll(deltaUnits);
             }
-        }
+        });
+        conn.setCursorPositionListener((normX, normY) -> {
+            if (prefConfig != null && prefConfig.touchscreenTrackpad && prefConfig.absoluteMouseMode && streamZoomController.isZoomed()) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    streamZoomController.onAbsoluteCursorMoved(normX, normY);
+                    streamZoomController.applyToView(streamView, backgroundTouchView);
+                } else {
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed() &&
+                                prefConfig != null && prefConfig.touchscreenTrackpad &&
+                                prefConfig.absoluteMouseMode && streamZoomController.isZoomed()) {
+                            streamZoomController.onAbsoluteCursorMoved(normX, normY);
+                            streamZoomController.applyToView(streamView, backgroundTouchView);
+                        }
+                    });
+                }
+            }
+        });
+
+        // Initialize touch contexts
+        rebuildTouchContexts();
 
         // create virtual onscreen controller
         virtualController = new VirtualController(controllerHandler,
@@ -755,18 +789,8 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                     return Unit.INSTANCE;
                 }, (enable) -> {
                     prefConfig.touchscreenTrackpad = enable;
-                    for (int i = 0; i < touchContextMap.length; i++) {
-                        if (touchContextMap[i] != null) {
-                            touchContextMap[i].cancelTouch();
-                        }
-                        if (!prefConfig.touchscreenTrackpad) {
-                            touchContextMap[i] = new AbsoluteTouchContext(conn, i, streamView);
-                        } else {
-                            touchContextMap[i] = new RelativeTouchContext(conn, i,
-                                    prefConfig.width, prefConfig.height,
-                                    streamView, prefConfig);
-                        }
-                    }
+                    rebuildTouchContexts();
+                    syncAttectQuickSettingsState();
                     return Unit.INSTANCE;
                 }, (keyCode, deviceId) -> keyboardTranslator.translate(keyCode, deviceId), (translatedKeyCode, keyDirection, modifierState, flags) -> {
                     sendHostKey(translatedKeyCode, keyDirection, modifierState, flags);
@@ -811,6 +835,10 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         });
         setOnToggleRemoteMouseRequested(() -> {
             toggleRemoteMouseModeInStream();
+            return Unit.INSTANCE;
+        });
+        setOnToggleTouchscreenModeRequested(() -> {
+            toggleTouchscreenModeInStream();
             return Unit.INSTANCE;
         });
         setOnKeyboardLayoutDialogRequested(() -> {
@@ -1133,6 +1161,8 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     private void adjustUiStateForPip(boolean isPip) {
         if (isPip) {
             isHidingOverlays = true;
+            streamZoomController.setPipTemporarilyUnzoomed(true);
+            streamZoomController.applyToView(streamView, backgroundTouchView);
             setFloatButtonVisibility(View.GONE);
             if (streamView != null) {
                 streamView.resetImeTextBuffer();
@@ -1159,6 +1189,8 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         }
         else {
             isHidingOverlays = false;
+            streamZoomController.setPipTemporarilyUnzoomed(false);
+            streamZoomController.applyToView(streamView, backgroundTouchView);
             setFloatButtonVisibility(View.VISIBLE);
 
             // Restore overlays to previous state when leaving PiP
@@ -1534,6 +1566,12 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
     @Override
     protected void onDestroy() {
+        if (scrollMomentumController != null) {
+            scrollMomentumController.cancel();
+        }
+        if (twoFingerArbitrator != null) {
+            twoFingerArbitrator.reset();
+        }
         if (attectGlassMenuHost != null) {
             attectGlassMenuHost.dismissImmediate();
             attectGlassMenuHost = null;
@@ -2577,6 +2615,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         updateQuickSettingsState(new QuickSettingsState(
                 prefConfig.smartKeyboard,
                 prefConfig.absoluteMouseMode,
+                !prefConfig.touchscreenTrackpad,
                 prefConfig.playClientAudio,
                 prefConfig.playHostAudio,
                 audioShort,
@@ -2588,6 +2627,41 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 prefConfig.videoDebanding,
                 prefConfig.videoFakeHdr
         ));
+    }
+
+    private void rebuildTouchContexts() {
+        for (int i = 0; i < touchContextMap.length; i++) {
+            if (touchContextMap[i] != null) {
+                touchContextMap[i].cancelTouch();
+            }
+            if (!prefConfig.touchscreenTrackpad) {
+                touchContextMap[i] = new AbsoluteTouchContext(conn, i, streamView);
+            } else {
+                RelativeTouchContext rtc = new RelativeTouchContext(conn, i,
+                        prefConfig.width, prefConfig.height,
+                        streamView, prefConfig);
+                rtc.setZoomScaleProvider(streamZoomController::getEffectiveScale);
+                touchContextMap[i] = rtc;
+            }
+        }
+    }
+
+    private void toggleTouchscreenModeInStream() {
+        boolean enableTouchscreen = prefConfig.touchscreenTrackpad;
+        prefConfig.touchscreenTrackpad = !enableTouchscreen;
+        setNativeTouchEventMode(enableTouchscreen);
+        PreferenceManager.getDefaultSharedPreferences(this)
+                .edit()
+                .putBoolean(PreferenceConfiguration.TOUCHSCREEN_TRACKPAD_PREF_STRING, prefConfig.touchscreenTrackpad)
+                .apply();
+        if (twoFingerArbitrator != null) {
+            twoFingerArbitrator.reset();
+        }
+        rebuildTouchContexts();
+        syncAttectQuickSettingsState();
+        Toast.makeText(this,
+                getString(studio.attect.limelight.R.string.input_touchscreen_mode) + ": " + (enableTouchscreen ? "ON" : "OFF"),
+                Toast.LENGTH_SHORT).show();
     }
 
     private void toggleSmartKeyboardInStream() {
@@ -2979,23 +3053,65 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     }
 
 
-    private void populateStreamViewRelativeNormalizedXY(View view, MotionEvent event, int pointerIndex, float[] outXY) {
-        float normalizedX = event.getX(pointerIndex);
-        float normalizedY = event.getY(pointerIndex);
-
-        // For the containing background view, we must subtract the origin
-        // of the StreamView to get video-relative coordinates.
-        if (view != streamView) {
-            normalizedX -= streamView.getX();
-            normalizedY -= streamView.getY();
+    private void populateParentCoords(View view, MotionEvent event, int pointerIndex, float[] outXY) {
+        float x = event.getX(pointerIndex);
+        float y = event.getY(pointerIndex);
+        if (view == streamView && streamView != null) {
+            outXY[0] = x;
+            outXY[1] = y;
+            streamView.getMatrix().mapPoints(outXY);
+            outXY[0] += streamView.getLeft();
+            outXY[1] += streamView.getTop();
+        } else {
+            outXY[0] = x;
+            outXY[1] = y;
         }
+    }
 
+    private void populateHistoricalParentCoords(View view, MotionEvent event, int pointerIndex, int historyPos, float[] outXY) {
+        float x = event.getHistoricalX(pointerIndex, historyPos);
+        float y = event.getHistoricalY(pointerIndex, historyPos);
+        if (view == streamView && streamView != null) {
+            outXY[0] = x;
+            outXY[1] = y;
+            streamView.getMatrix().mapPoints(outXY);
+            outXY[0] += streamView.getLeft();
+            outXY[1] += streamView.getTop();
+        } else {
+            outXY[0] = x;
+            outXY[1] = y;
+        }
+    }
+
+    private void populateStreamViewRelativeNormalizedXY(View view, MotionEvent event, int pointerIndex, float[] outXY) {
         int viewW = streamView.getWidth();
         int viewH = streamView.getHeight();
         if (viewW <= 0 || viewH <= 0) {
             outXY[0] = 0.0f;
             outXY[1] = 0.0f;
             return;
+        }
+
+        float normalizedX;
+        float normalizedY;
+        if (view != streamView && backgroundTouchView != null &&
+                backgroundTouchView.getWidth() > 0 && backgroundTouchView.getHeight() > 0) {
+            streamZoomController.mapParentPointToStreamLocal(
+                    event.getX(pointerIndex),
+                    event.getY(pointerIndex),
+                    viewW,
+                    viewH,
+                    backgroundTouchView.getWidth(),
+                    backgroundTouchView.getHeight(),
+                    zoomLocalScratch);
+            normalizedX = zoomLocalScratch[0];
+            normalizedY = zoomLocalScratch[1];
+        } else if (view != streamView) {
+            normalizedX = event.getX(pointerIndex) - streamView.getX();
+            normalizedY = event.getY(pointerIndex) - streamView.getY();
+        } else {
+            normalizedX = event.getX(pointerIndex);
+            normalizedY = event.getY(pointerIndex);
         }
 
         normalizedX = Math.max(0.0f, Math.min(normalizedX, viewW)) / viewW;
@@ -3469,27 +3585,22 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                     return true;
                 }
 
-                // If this is the parent view, we'll offset our coordinates to appear as if they
-                // are relative to the StreamView like our StreamView touch events are.
-                float xOffset, yOffset;
-                if (view != streamView && (!prefConfig.touchscreenTrackpad || prefConfig.absoluteMouseMode)) {
-                    xOffset = -streamView.getX();
-                    yOffset = -streamView.getY();
-                } else {
-                    xOffset = 0.f;
-                    yOffset = 0.f;
-                }
-
+                int actionMasked = event.getActionMasked();
                 int actionIndex = event.getActionIndex();
 
-                int eventX = (int) (event.getX(actionIndex) + xOffset);
-                int eventY = (int) (event.getY(actionIndex) + yOffset);
-
                 // Special handling for 3 finger gesture
-                if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN &&
+                if (actionMasked == MotionEvent.ACTION_POINTER_DOWN &&
                         event.getPointerCount() == 3) {
                     // Three fingers down
                     threeFingerDownTime = event.getEventTime();
+
+                    if (twoFingerArbitrator != null && twoFingerArbitrator.isActiveTwoFingerSession()) {
+                        TwoFingerGestureArbitrator.Mode ended = twoFingerArbitrator.onTwoFingerEnd(3);
+                        if (ended == TwoFingerGestureArbitrator.Mode.PINCH_ZOOM) {
+                            streamZoomController.onPinchEnd();
+                            streamZoomController.applyToView(streamView, backgroundTouchView);
+                        }
+                    }
 
                     // Cancel the first and second touches to avoid
                     // erroneous events
@@ -3500,6 +3611,137 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                     return true;
                 }
 
+                // Suppress residual lone-finger movement/lift immediately after a 2-finger pinch or scroll
+                // so asymmetric finger lift-off (10-25 ms gap) never drifts the mouse cursor.
+                if (twoFingerArbitrator != null && twoFingerArbitrator.isAwaitingAllPointersUp()) {
+                    if (actionMasked == MotionEvent.ACTION_CANCEL ||
+                            (actionMasked == MotionEvent.ACTION_UP && event.getPointerCount() <= 1)) {
+                        twoFingerArbitrator.onAllPointersUp();
+                        return true;
+                    } else if (actionMasked == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() == 2) {
+                        // User placed 2nd finger right back down to continue pinch/scroll
+                        twoFingerArbitrator.onAllPointersUp();
+                    } else {
+                        return true;
+                    }
+                }
+
+                // Two-finger pinch-to-zoom & vertical scroll arbitration (untransformed screen coords)
+                if (twoFingerArbitrator != null) {
+                    boolean pinchEnabled = prefConfig.pinchToZoom;
+                    boolean trackpadScrollEnabled = prefConfig.touchscreenTrackpad;
+
+                    if (actionMasked == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() == 2 &&
+                            (pinchEnabled || trackpadScrollEnabled)) {
+                        // Cancel Dokunmatik 1-finger long-press right-click timer before a 2-finger pinch
+                        nativeTouchHandler.removeCallbacks(nativeLongPressRunnable);
+
+                        populateParentCoords(view, event, 0, parentTouchScratch0);
+                        populateParentCoords(view, event, 1, parentTouchScratch1);
+                        twoFingerArbitrator.onTwoFingerStart(
+                                event.getPointerId(0), parentTouchScratch0[0], parentTouchScratch0[1],
+                                event.getPointerId(1), parentTouchScratch1[0], parentTouchScratch1[1],
+                                pinchEnabled,
+                                trackpadScrollEnabled);
+                    } else if (actionMasked == MotionEvent.ACTION_MOVE &&
+                            twoFingerArbitrator.isActiveTwoFingerSession() &&
+                            event.getPointerCount() >= 2) {
+                        int idx0 = event.findPointerIndex(twoFingerArbitrator.getPointerId0());
+                        int idx1 = event.findPointerIndex(twoFingerArbitrator.getPointerId1());
+                        if (idx0 >= 0 && idx1 >= 0) {
+                            populateParentCoords(view, event, idx0, parentTouchScratch0);
+                            populateParentCoords(view, event, idx1, parentTouchScratch1);
+                            twoFingerArbitrator.onTwoFingerMove(
+                                    parentTouchScratch0[0], parentTouchScratch0[1],
+                                    parentTouchScratch1[0], parentTouchScratch1[1],
+                                    twoFingerMoveResult);
+
+                            if (twoFingerMoveResult.mode == TwoFingerGestureArbitrator.Mode.PINCH_ZOOM) {
+                                if (twoFingerMoveResult.justLockedPinch) {
+                                    nativeTouchHandler.removeCallbacks(nativeLongPressRunnable);
+                                    for (TouchContext aTouchContext : touchContextMap) {
+                                        if (aTouchContext != null) {
+                                            aTouchContext.cancelTouch();
+                                        }
+                                    }
+                                    if (!prefConfig.touchscreenTrackpad && getNativeTouchEventMode() && conn != null) {
+                                        conn.sendTouchEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0,
+                                                0, 0, 0, 0, 0, MoonBridge.LI_ROT_UNKNOWN);
+                                    }
+                                }
+
+                                if (prefConfig.touchscreenTrackpad && prefConfig.absoluteMouseMode && conn != null) {
+                                    // Mode 1: Touchpad + Remote Desktop Mouse Mode ON -> cursor-centered zoom only (no 2-finger pan)
+                                    streamZoomController.applyCursorCenteredZoom(
+                                            twoFingerMoveResult.scaleFactor,
+                                            conn.getAbsoluteCursorNormX(),
+                                            conn.getAbsoluteCursorNormY());
+                                } else if (streamView != null && backgroundTouchView != null) {
+                                    // Mode 2 (Touchpad Game Mode) & Mode 3 (Dokunmatik, independent of absoluteMouseMode)
+                                    streamZoomController.applyFocalPinchAndPan(
+                                            twoFingerMoveResult.scaleFactor,
+                                            twoFingerMoveResult.prevMidX, twoFingerMoveResult.prevMidY,
+                                            twoFingerMoveResult.currMidX, twoFingerMoveResult.currMidY,
+                                            streamView.getWidth(), streamView.getHeight(),
+                                            backgroundTouchView.getWidth(), backgroundTouchView.getHeight());
+                                }
+                                streamZoomController.applyToView(streamView, backgroundTouchView);
+                                return true;
+                            } else if (twoFingerMoveResult.mode == TwoFingerGestureArbitrator.Mode.SCROLL) {
+                                if (twoFingerMoveResult.justLockedScroll) {
+                                    // Cancel any prior coasting scroll ONLY when a new 2-finger vertical scroll triggers
+                                    if (scrollMomentumController != null) {
+                                        scrollMomentumController.cancel();
+                                        scrollMomentumController.resetSamples();
+                                    }
+                                    for (TouchContext aTouchContext : touchContextMap) {
+                                        if (aTouchContext != null) {
+                                            aTouchContext.cancelTouch();
+                                        }
+                                    }
+                                    if (touchContextMap[0] instanceof RelativeTouchContext) {
+                                        ((RelativeTouchContext) touchContextMap[0]).resetScrollScaler();
+                                    }
+                                }
+                                if (touchContextMap[0] instanceof RelativeTouchContext) {
+                                    ((RelativeTouchContext) touchContextMap[0]).sendArbitratedScrollDelta(
+                                            twoFingerMoveResult.scrollDeltaYPx,
+                                            event.getEventTime(),
+                                            prefConfig.inertialScroll ? scrollMomentumController : null);
+                                }
+                                return true;
+                            } else if (twoFingerMoveResult.mode == TwoFingerGestureArbitrator.Mode.UNDECIDED) {
+                                if (prefConfig.touchscreenTrackpad) {
+                                    // Hold off TouchContext moves during the brief 14-18dp disambiguation window
+                                    return true;
+                                }
+                            }
+                        }
+                    } else if ((actionMasked == MotionEvent.ACTION_POINTER_UP ||
+                            actionMasked == MotionEvent.ACTION_UP ||
+                            actionMasked == MotionEvent.ACTION_CANCEL) &&
+                            twoFingerArbitrator.isActiveTwoFingerSession()) {
+                        int remaining = (actionMasked == MotionEvent.ACTION_CANCEL)
+                                ? 0
+                                : Math.max(0, event.getPointerCount() - 1);
+                        if (remaining < 2) {
+                            TwoFingerGestureArbitrator.Mode endedMode = twoFingerArbitrator.onTwoFingerEnd(remaining);
+                            if (endedMode == TwoFingerGestureArbitrator.Mode.PINCH_ZOOM) {
+                                streamZoomController.onPinchEnd();
+                                streamZoomController.applyToView(streamView, backgroundTouchView);
+                                return true;
+                            } else if (endedMode == TwoFingerGestureArbitrator.Mode.SCROLL) {
+                                if (actionMasked != MotionEvent.ACTION_CANCEL &&
+                                        prefConfig.touchscreenTrackpad &&
+                                        prefConfig.inertialScroll &&
+                                        scrollMomentumController != null) {
+                                    scrollMomentumController.startFling(event.getEventTime());
+                                }
+                                return true;
+                            }
+                        }
+                    }
+                }
 
                 // TODO: Re-enable native touch when have a better solution for handling
                 // cancelled touches from Android gestures and 3 finger taps to activate
@@ -3510,12 +3752,39 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                     return true;
                 }
 
+                // Compute coordinates for TouchContext:
+                // - Trackpad mode always uses untransformed parent coords (zero zoom feedback loop).
+                // - Dokunmatik (AbsoluteTouchContext) maps parent coords via inverse zoom matrix to exact stream pixels.
+                int eventX;
+                int eventY;
+                if (prefConfig.touchscreenTrackpad) {
+                    populateParentCoords(view, event, actionIndex, parentTouchScratch0);
+                    eventX = (int) parentTouchScratch0[0];
+                    eventY = (int) parentTouchScratch0[1];
+                } else if (view != streamView && backgroundTouchView != null &&
+                        streamView.getWidth() > 0 && streamView.getHeight() > 0 &&
+                        backgroundTouchView.getWidth() > 0 && backgroundTouchView.getHeight() > 0) {
+                    streamZoomController.mapParentPointToStreamLocal(
+                            event.getX(actionIndex), event.getY(actionIndex),
+                            streamView.getWidth(), streamView.getHeight(),
+                            backgroundTouchView.getWidth(), backgroundTouchView.getHeight(),
+                            zoomLocalScratch);
+                    eventX = (int) zoomLocalScratch[0];
+                    eventY = (int) zoomLocalScratch[1];
+                } else if (view != streamView) {
+                    eventX = (int) (event.getX(actionIndex) - streamView.getX());
+                    eventY = (int) (event.getY(actionIndex) - streamView.getY());
+                } else {
+                    eventX = (int) event.getX(actionIndex);
+                    eventY = (int) event.getY(actionIndex);
+                }
+
                 TouchContext context = getTouchContext(actionIndex);
                 if (context == null) {
                     return false;
                 }
 
-                switch (event.getActionMasked()) {
+                switch (actionMasked) {
                     case MotionEvent.ACTION_POINTER_DOWN:
                     case MotionEvent.ACTION_DOWN:
                         for (TouchContext touchContext : touchContextMap) {
@@ -3546,10 +3815,30 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                         }
                         if (actionIndex == 0 && event.getPointerCount() > 1 && !context.isCancelled()) {
                             // The original secondary touch now becomes primary
-                            context.touchDownEvent(
-                                    (int) (event.getX(1) + xOffset),
-                                    (int) (event.getY(1) + yOffset),
-                                    event.getEventTime(), false);
+                            int nextX;
+                            int nextY;
+                            if (prefConfig.touchscreenTrackpad) {
+                                populateParentCoords(view, event, 1, parentTouchScratch0);
+                                nextX = (int) parentTouchScratch0[0];
+                                nextY = (int) parentTouchScratch0[1];
+                            } else if (view != streamView && backgroundTouchView != null &&
+                                    streamView.getWidth() > 0 && streamView.getHeight() > 0 &&
+                                    backgroundTouchView.getWidth() > 0 && backgroundTouchView.getHeight() > 0) {
+                                streamZoomController.mapParentPointToStreamLocal(
+                                        event.getX(1), event.getY(1),
+                                        streamView.getWidth(), streamView.getHeight(),
+                                        backgroundTouchView.getWidth(), backgroundTouchView.getHeight(),
+                                        zoomLocalScratch);
+                                nextX = (int) zoomLocalScratch[0];
+                                nextY = (int) zoomLocalScratch[1];
+                            } else if (view != streamView) {
+                                nextX = (int) (event.getX(1) - streamView.getX());
+                                nextY = (int) (event.getY(1) - streamView.getY());
+                            } else {
+                                nextX = (int) event.getX(1);
+                                nextY = (int) event.getY(1);
+                            }
+                            context.touchDownEvent(nextX, nextY, event.getEventTime(), false);
                         }
                         break;
                     case MotionEvent.ACTION_MOVE:
@@ -3562,11 +3851,32 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                         if (!prefConfig.snappyInput) {
                             for (int i = 0; i < event.getHistorySize(); i++) {
                                 for (TouchContext aTouchContextMap : touchContextMap) {
-                                    if (aTouchContextMap.getActionIndex() < event.getPointerCount()) {
-                                        aTouchContextMap.touchMoveEvent(
-                                                (int) (event.getHistoricalX(aTouchContextMap.getActionIndex(), i) + xOffset),
-                                                (int) (event.getHistoricalY(aTouchContextMap.getActionIndex(), i) + yOffset),
-                                                event.getHistoricalEventTime(i));
+                                    int ptrIdx = aTouchContextMap.getActionIndex();
+                                    if (ptrIdx < event.getPointerCount()) {
+                                        int hx;
+                                        int hy;
+                                        if (prefConfig.touchscreenTrackpad) {
+                                            populateHistoricalParentCoords(view, event, ptrIdx, i, parentTouchScratch0);
+                                            hx = (int) parentTouchScratch0[0];
+                                            hy = (int) parentTouchScratch0[1];
+                                        } else if (view != streamView && backgroundTouchView != null &&
+                                                streamView.getWidth() > 0 && streamView.getHeight() > 0 &&
+                                                backgroundTouchView.getWidth() > 0 && backgroundTouchView.getHeight() > 0) {
+                                            streamZoomController.mapParentPointToStreamLocal(
+                                                    event.getHistoricalX(ptrIdx, i), event.getHistoricalY(ptrIdx, i),
+                                                    streamView.getWidth(), streamView.getHeight(),
+                                                    backgroundTouchView.getWidth(), backgroundTouchView.getHeight(),
+                                                    zoomLocalScratch);
+                                            hx = (int) zoomLocalScratch[0];
+                                            hy = (int) zoomLocalScratch[1];
+                                        } else if (view != streamView) {
+                                            hx = (int) (event.getHistoricalX(ptrIdx, i) - streamView.getX());
+                                            hy = (int) (event.getHistoricalY(ptrIdx, i) - streamView.getY());
+                                        } else {
+                                            hx = (int) event.getHistoricalX(ptrIdx, i);
+                                            hy = (int) event.getHistoricalY(ptrIdx, i);
+                                        }
+                                        aTouchContextMap.touchMoveEvent(hx, hy, event.getHistoricalEventTime(i));
                                     }
                                 }
                             }
@@ -3574,16 +3884,40 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
                         // Now process the current values
                         for (TouchContext aTouchContextMap : touchContextMap) {
-                            if (aTouchContextMap.getActionIndex() < event.getPointerCount()) {
-                                aTouchContextMap.touchMoveEvent(
-                                        (int) (event.getX(aTouchContextMap.getActionIndex()) + xOffset),
-                                        (int) (event.getY(aTouchContextMap.getActionIndex()) + yOffset),
-                                        event.getEventTime());
+                            int ptrIdx = aTouchContextMap.getActionIndex();
+                            if (ptrIdx < event.getPointerCount()) {
+                                int cx;
+                                int cy;
+                                if (prefConfig.touchscreenTrackpad) {
+                                    populateParentCoords(view, event, ptrIdx, parentTouchScratch0);
+                                    cx = (int) parentTouchScratch0[0];
+                                    cy = (int) parentTouchScratch0[1];
+                                } else if (view != streamView && backgroundTouchView != null &&
+                                        streamView.getWidth() > 0 && streamView.getHeight() > 0 &&
+                                        backgroundTouchView.getWidth() > 0 && backgroundTouchView.getHeight() > 0) {
+                                    streamZoomController.mapParentPointToStreamLocal(
+                                            event.getX(ptrIdx), event.getY(ptrIdx),
+                                            streamView.getWidth(), streamView.getHeight(),
+                                            backgroundTouchView.getWidth(), backgroundTouchView.getHeight(),
+                                            zoomLocalScratch);
+                                    cx = (int) zoomLocalScratch[0];
+                                    cy = (int) zoomLocalScratch[1];
+                                } else if (view != streamView) {
+                                    cx = (int) (event.getX(ptrIdx) - streamView.getX());
+                                    cy = (int) (event.getY(ptrIdx) - streamView.getY());
+                                } else {
+                                    cx = (int) event.getX(ptrIdx);
+                                    cy = (int) event.getY(ptrIdx);
+                                }
+                                aTouchContextMap.touchMoveEvent(cx, cy, event.getEventTime());
                             }
                         }
                         break;
                     case MotionEvent.ACTION_CANCEL:
                         threeFingerDownTime = 0;
+                        if (twoFingerArbitrator != null) {
+                            twoFingerArbitrator.onAllPointersUp();
+                        }
                         for (TouchContext aTouchContext : touchContextMap) {
                             aTouchContext.cancelTouch();
                             aTouchContext.setPointerCount(0);
@@ -3698,6 +4032,12 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     }
 
     private void stopConnection() {
+        if (scrollMomentumController != null) {
+            scrollMomentumController.cancel();
+        }
+        if (twoFingerArbitrator != null) {
+            twoFingerArbitrator.reset();
+        }
         pipActionHandler.removeCallbacksAndMessages(null);
         if (hostInputDispatcher != null) {
             hostInputDispatcher.cancelPending();
