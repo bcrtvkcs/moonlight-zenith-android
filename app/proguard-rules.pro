@@ -31,3 +31,4 @@
 -keep class io.github.neoruaa.glasmio.glass.LiquidMenuNativeField { *; }
 -dontwarn io.github.neoruaa.glasmio.**
 -dontwarn io.github.nevodev.sfcompose.**
+-dontwarn com.nevoit.sfcompose.**
