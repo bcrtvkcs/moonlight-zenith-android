@@ -22,5 +22,12 @@
 # Kyant0 AndroidLiquidGlass (Backdrop) & Shapes
 -keep class com.kyant.backdrop.** { *; }
 -keep class com.kyant.shapes.** { *; }
+-keep class com.kyant.capsule.** { *; }
 -dontwarn com.kyant.backdrop.**
 -dontwarn com.kyant.shapes.**
+-dontwarn com.kyant.capsule.**
+
+# NEORUAA Glasmio Liquid Glass (native SDF JNI & RuntimeShaders)
+-keep class io.github.neoruaa.glasmio.glass.LiquidMenuNativeField { *; }
+-dontwarn io.github.neoruaa.glasmio.**
+-dontwarn io.github.nevodev.sfcompose.**

@@ -8,6 +8,7 @@ import android.preference.CheckBoxPreference
 import android.preference.ListPreference
 import android.preference.Preference
 import android.widget.Toast
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -21,6 +22,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,11 +37,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
@@ -52,11 +56,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +75,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
@@ -82,6 +89,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.limelight.R
 import com.limelight.preferences.ConfirmDeleteOscPreference
 import com.limelight.preferences.LanguagePreference
@@ -92,6 +102,17 @@ import com.limelight.preferences.StreamSettings
 import com.limelight.ui.background.UiBackgroundManager
 import com.limelight.ui.background.UiBackgroundState
 import com.limelight.binding.video.CodecDiagnosticsHelper
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop as GlasmioLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as glasmioLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop as rememberGlasmioLayerBackdrop
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
+import io.github.neoruaa.glasmio.ui.glasmioGroupedListRowBackground
+import io.github.neoruaa.glasmio.ui.glasmioGroupedListSeparator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -258,29 +279,47 @@ fun StreamSettingsGlassScreen(
     val coroutineScope = rememberCoroutineScope()
     var tabScrollJob by remember { mutableStateOf<Job?>(null) }
     var lastAppliedInitialKey by remember(categories) { mutableStateOf<String?>(null) }
+    var selectedTabIndex by remember { mutableIntStateOf(initialPage) }
+    var isNavigatingTab by remember { mutableStateOf(false) }
 
     fun animateToTab(targetIndex: Int) {
         val safeTarget = targetIndex.coerceIn(0, (categories.size - 1).coerceAtLeast(0))
+        selectedTabIndex = safeTarget
+        isNavigatingTab = true
         tabScrollJob?.cancel()
-        tabScrollJob = coroutineScope.launch {
-            pagerState.animateScrollToPage(
-                page = safeTarget,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.86f)
-            )
+        val job = coroutineScope.launch {
+            try {
+                pagerState.animateScrollToPage(
+                    page = safeTarget,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.86f)
+                )
+            } finally {
+                if (tabScrollJob === coroutineContext[Job]) {
+                    isNavigatingTab = false
+                    selectedTabIndex = pagerState.settledPage.coerceIn(0, (categories.size - 1).coerceAtLeast(0))
+                }
+            }
         }
+        tabScrollJob = job
     }
 
     LaunchedEffect(categories, uiState.initialCategoryKey) {
         if (lastAppliedInitialKey != uiState.initialCategoryKey) {
             lastAppliedInitialKey = uiState.initialCategoryKey
             val target = categories.indexOfFirst { it.key == uiState.initialCategoryKey }
-            if (target >= 0 && target != pagerState.currentPage) {
-                pagerState.scrollToPage(target)
+            if (target >= 0) {
+                selectedTabIndex = target
+                if (target != pagerState.currentPage) {
+                    pagerState.scrollToPage(target)
+                }
             }
         }
     }
 
     LaunchedEffect(pagerState.currentPage, categories) {
+        if (!isNavigatingTab) {
+            selectedTabIndex = pagerState.currentPage.coerceIn(0, (categories.size - 1).coerceAtLeast(0))
+        }
         if (pagerState.currentPage in categories.indices) {
             categories[pagerState.currentPage].key?.let { callbacks.onCategorySelected(it) }
         }
@@ -291,7 +330,7 @@ fun StreamSettingsGlassScreen(
     val fallbackTitle = stringResource(R.string.category_basic_settings)
     val activeTitle by remember(categories, fallbackTitle) {
         derivedStateOf {
-            val page = pagerState.currentPage
+            val page = if (isNavigatingTab) selectedTabIndex else pagerState.currentPage
             if (categories.isNotEmpty() && page in categories.indices) {
                 categories[page].title?.toString().orEmpty()
             } else {
@@ -300,11 +339,16 @@ fun StreamSettingsGlassScreen(
         }
     }
 
+    val useGlasmio = isGlasmioSupported()
     val tabTitles = remember(categories) {
         categories.map { it.title?.toString().orEmpty() }
     }
-    val navTabItems = categories.map { cat ->
-        resolveSettingsNavTabItem(cat.key, cat.title?.toString().orEmpty())
+    val navTabItems = if (!useGlasmio) {
+        categories.map { cat ->
+            resolveSettingsNavTabItem(cat.key, cat.title?.toString().orEmpty())
+        }
+    } else {
+        emptyList()
     }
 
     val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues()
@@ -320,226 +364,188 @@ fun StreamSettingsGlassScreen(
         }
     }
 
-    LiquidGlassScaffold(
-        floatingChrome = { combinedBackdrop ->
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-            ) {
-                GlassTopBar(
-                    title = activeTitle,
-                    backdrop = combinedBackdrop,
-                    navigationIcon = {
-                        GlassIconButton(
-                            iconRes = R.drawable.ic_m3_back,
-                            contentDescription = "Back",
-                            onClick = callbacks::onBackClicked,
-                            size = 42.dp,
-                            iconSize = 20.dp,
-                            backdrop = combinedBackdrop,
-                            nestedInGlass = true
-                        )
-                    }
-                )
-                if (!useFloatingBottomBar && categories.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    GlassPillTabBar(
-                        tabs = tabTitles,
-                        pagerState = pagerState,
-                        onTabSelected = ::animateToTab,
-                        backdrop = combinedBackdrop
+    val dialogOverlayContent: @Composable BoxScope.(Backdrop) -> Unit = { combinedBackdrop ->
+        // State-retaining animated dialog so both enter AND exit spring transitions always play smoothly!
+        GlassAnimatedModalDialog(
+            targetState = activeDialog,
+            onDismiss = {
+                if (activeDialog is SettingsDialogState.SliderDialog) {
+                    UiBackgroundManager.clearLivePreview()
+                }
+                activeDialog = null
+            },
+            backdrop = combinedBackdrop,
+            scrimAlpha = { dlg ->
+                if (dlg is SettingsDialogState.SliderDialog && isLivePreviewSliderKey(dlg.pref.key)) {
+                    0.16f
+                } else {
+                    0.42f
+                }
+            }
+        ) { dlg ->
+            when (dlg) {
+                is SettingsDialogState.SingleChoice -> {
+                    GlassSingleChoicePrefBody(
+                        pref = dlg.pref,
+                        backdrop = combinedBackdrop,
+                        onDismiss = { activeDialog = null },
+                        onSelected = { newValue ->
+                            val listener = dlg.pref.onPreferenceChangeListener
+                            val allow = listener?.onPreferenceChange(dlg.pref, newValue) ?: true
+                            if (allow) {
+                                dlg.pref.value = newValue
+                                callbacks.onPreferenceMutated(dlg.pref.key)
+                                controller.bumpRevision()
+                            }
+                            activeDialog = null
+                        }
                     )
                 }
-            }
-
-            if (useFloatingBottomBar && navTabItems.isNotEmpty()) {
-                LiquidFloatingBottomBar(
-                    tabs = navTabItems,
-                    pagerState = pagerState,
-                    onTabSelected = ::animateToTab,
-                    backdrop = combinedBackdrop,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            }
-        },
-        overlayContent = { combinedBackdrop ->
-            // State-retaining animated dialog so both enter AND exit spring transitions always play smoothly!
-            GlassAnimatedModalDialog(
-                targetState = activeDialog,
-                onDismiss = {
-                    if (activeDialog is SettingsDialogState.SliderDialog) {
-                        UiBackgroundManager.clearLivePreview()
-                    }
-                    activeDialog = null
-                },
-                backdrop = combinedBackdrop,
-                scrimAlpha = { dlg ->
-                    if (dlg is SettingsDialogState.SliderDialog && isLivePreviewSliderKey(dlg.pref.key)) {
-                        0.16f
-                    } else {
-                        0.42f
-                    }
+                is SettingsDialogState.AudioOutput -> {
+                    GlassAudioOutputPrefBody(
+                        pref = dlg.pref,
+                        backdrop = combinedBackdrop,
+                        onDismiss = { activeDialog = null },
+                        onConfirm = { clientEnabled, hostEnabled ->
+                            dlg.pref.applySelection(clientEnabled, hostEnabled)
+                            callbacks.onPreferenceMutated(dlg.pref.key)
+                            controller.bumpRevision()
+                            activeDialog = null
+                        }
+                    )
                 }
-            ) { dlg ->
-                when (dlg) {
-                    is SettingsDialogState.SingleChoice -> {
-                        GlassSingleChoicePrefBody(
-                            pref = dlg.pref,
+                is SettingsDialogState.SliderDialog -> {
+                    GlassSeekBarPrefBody(
+                        pref = dlg.pref,
+                        bgState = bgState,
+                        backdrop = combinedBackdrop,
+                        onDismiss = {
+                            UiBackgroundManager.clearLivePreview()
+                            activeDialog = null
+                        },
+                        onConfirm = { finalVal ->
+                            UiBackgroundManager.clearLivePreview()
+                            dlg.pref.applyValueFromExternal(finalVal)
+                            callbacks.onPreferenceMutated(dlg.pref.key)
+                            controller.bumpRevision()
+                            activeDialog = null
+                        }
+                    )
+                }
+                is SettingsDialogState.ConfirmOscReset -> {
+                    Text(
+                        text = (dlg.pref.dialogTitle ?: dlg.pref.title)?.toString().orEmpty(),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = dlg.pref.dialogMessage?.toString().orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(22.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        GlassActionButton(
+                            text = (dlg.pref.negativeButtonText ?: stringResource(R.string.no)).toString(),
+                            onClick = { activeDialog = null },
                             backdrop = combinedBackdrop,
-                            onDismiss = { activeDialog = null },
-                            onSelected = { newValue ->
-                                val listener = dlg.pref.onPreferenceChangeListener
-                                val allow = listener?.onPreferenceChange(dlg.pref, newValue) ?: true
-                                if (allow) {
-                                    dlg.pref.value = newValue
-                                    callbacks.onPreferenceMutated(dlg.pref.key)
-                                    controller.bumpRevision()
-                                }
-                                activeDialog = null
-                            }
+                            nestedInGlass = true,
+                            modifier = Modifier.weight(1f)
                         )
-                    }
-                    is SettingsDialogState.AudioOutput -> {
-                        GlassAudioOutputPrefBody(
-                            pref = dlg.pref,
-                            backdrop = combinedBackdrop,
-                            onDismiss = { activeDialog = null },
-                            onConfirm = { clientEnabled, hostEnabled ->
-                                dlg.pref.applySelection(clientEnabled, hostEnabled)
-                                callbacks.onPreferenceMutated(dlg.pref.key)
-                                controller.bumpRevision()
-                                activeDialog = null
-                            }
-                        )
-                    }
-                    is SettingsDialogState.SliderDialog -> {
-                        GlassSeekBarPrefBody(
-                            pref = dlg.pref,
-                            bgState = bgState,
-                            backdrop = combinedBackdrop,
-                            onDismiss = {
-                                UiBackgroundManager.clearLivePreview()
+                        GlassActionButton(
+                            text = (dlg.pref.positiveButtonText ?: stringResource(R.string.yes)).toString(),
+                            onClick = {
+                                dlg.pref.resetOscConfiguration()
                                 activeDialog = null
                             },
-                            onConfirm = { finalVal ->
-                                UiBackgroundManager.clearLivePreview()
-                                dlg.pref.applyValueFromExternal(finalVal)
-                                callbacks.onPreferenceMutated(dlg.pref.key)
-                                controller.bumpRevision()
-                                activeDialog = null
-                            }
+                            destructive = true,
+                            backdrop = combinedBackdrop,
+                            nestedInGlass = true,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    is SettingsDialogState.ConfirmOscReset -> {
+                }
+                is SettingsDialogState.CodecDiagnostics -> {
+                    val ctx = LocalContext.current
+                    var reportText by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(Unit) {
+                        reportText = withContext(Dispatchers.IO) {
+                            CodecDiagnosticsHelper.buildReport(ctx)
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.codec_diagnostics_dialog_title),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 380.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
                         Text(
-                            text = (dlg.pref.dialogTitle ?: dlg.pref.title)?.toString().orEmpty(),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = dlg.pref.dialogMessage?.toString().orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = reportText ?: stringResource(R.string.codec_diagnostics_loading),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(22.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            GlassActionButton(
-                                text = (dlg.pref.negativeButtonText ?: stringResource(R.string.no)).toString(),
-                                onClick = { activeDialog = null },
-                                backdrop = combinedBackdrop,
-                                nestedInGlass = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            GlassActionButton(
-                                text = (dlg.pref.positiveButtonText ?: stringResource(R.string.yes)).toString(),
-                                onClick = {
-                                    dlg.pref.resetOscConfiguration()
-                                    activeDialog = null
-                                },
-                                destructive = true,
-                                backdrop = combinedBackdrop,
-                                nestedInGlass = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
                     }
-                    is SettingsDialogState.CodecDiagnostics -> {
-                        val ctx = LocalContext.current
-                        var reportText by remember { mutableStateOf<String?>(null) }
-                        LaunchedEffect(Unit) {
-                            reportText = withContext(Dispatchers.IO) {
-                                CodecDiagnosticsHelper.buildReport(ctx)
-                            }
-                        }
-                        Text(
-                            text = stringResource(R.string.codec_diagnostics_dialog_title),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        GlassActionButton(
+                            text = stringResource(R.string.codec_diagnostics_copy),
+                            onClick = {
+                                val readyReport = reportText
+                                if (readyReport != null) {
+                                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(
+                                        ClipData.newPlainText("Moonlight Zenith Codec Diagnostics", readyReport)
+                                    )
+                                    Toast.makeText(ctx, R.string.codec_diagnostics_copied, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            backdrop = combinedBackdrop,
+                            nestedInGlass = true,
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 120.dp, max = 380.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            Text(
-                                text = reportText ?: stringResource(R.string.codec_diagnostics_loading),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(18.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            GlassActionButton(
-                                text = stringResource(R.string.codec_diagnostics_copy),
-                                onClick = {
-                                    val readyReport = reportText
-                                    if (readyReport != null) {
-                                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        cm?.setPrimaryClip(
-                                            ClipData.newPlainText("Moonlight Zenith Codec Diagnostics", readyReport)
-                                        )
-                                        Toast.makeText(ctx, R.string.codec_diagnostics_copied, Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                backdrop = combinedBackdrop,
-                                nestedInGlass = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            GlassActionButton(
-                                text = stringResource(R.string.codec_diagnostics_close),
-                                onClick = { activeDialog = null },
-                                primary = true,
-                                backdrop = combinedBackdrop,
-                                nestedInGlass = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        GlassActionButton(
+                            text = stringResource(R.string.codec_diagnostics_close),
+                            onClick = { activeDialog = null },
+                            primary = true,
+                            backdrop = combinedBackdrop,
+                            nestedInGlass = true,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
         }
-    ) { backgroundBackdrop ->
+    }
+
+    val bodyContent: @Composable BoxScope.(Backdrop) -> Unit = { backgroundBackdrop ->
         if (categories.isNotEmpty()) {
             val topPad = topInsets.calculateTopPadding() + if (useFloatingBottomBar) 82.dp else 132.dp
-            val bottomPad = navInsets.calculateBottomPadding() + if (useFloatingBottomBar) 114.dp else 28.dp
+            val bottomPad = navInsets.calculateBottomPadding() + if (useFloatingBottomBar) {
+                if (useGlasmio) 96.dp else 114.dp
+            } else {
+                28.dp
+            }
 
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = if (useGlasmio) 2 else 1,
                 modifier = Modifier.fillMaxSize()
             ) { pageIndex ->
                 val cat = categories[pageIndex]
@@ -554,14 +560,14 @@ fun StreamSettingsGlassScreen(
                         top = topPad,
                         bottom = bottomPad
                     ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = if (useGlasmio) Arrangement.Top else Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(
                         items = rows,
                         key = { _, row -> row.stableId },
                         contentType = { _, row -> row.kind }
-                    ) { _, row ->
+                    ) { rowIdx, row ->
                         val screen = cat.screen
                         val resolvePref: () -> Preference? = {
                             if (screen != null && row.indexInScreen < screen.preferenceCount) {
@@ -570,12 +576,25 @@ fun StreamSettingsGlassScreen(
                                 null
                             }
                         }
+                        val isFirstInGroup = (rowIdx == 0) ||
+                            (rows[rowIdx - 1].kind == SettingsRowKind.BACKGROUND_PICKER) ||
+                            (row.kind == SettingsRowKind.GLASS_STYLE_WITH_PREVIEW)
+                        val isLastInGroup = (rowIdx == rows.lastIndex) ||
+                            (rows[rowIdx + 1].kind == SettingsRowKind.BACKGROUND_PICKER) ||
+                            (rows[rowIdx + 1].kind == SettingsRowKind.GLASS_STYLE_WITH_PREVIEW)
+
                         if (row.kind == SettingsRowKind.GLASS_STYLE_WITH_PREVIEW) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(
+                                modifier = if (useGlasmio && rowIdx > 0) Modifier.padding(top = 14.dp) else Modifier
+                            ) {
                                 LiquidGlassLivePreviewCard(bgState = bgState, compact = false)
+                                Spacer(modifier = Modifier.height(if (useGlasmio) 14.dp else 10.dp))
                                 GlassPreferenceItemRow(
                                     row = row,
                                     backdrop = backgroundBackdrop,
+                                    useGlasmio = useGlasmio,
+                                    firstInGroup = true,
+                                    lastInGroup = isLastInGroup,
                                     onClick = {
                                         val pref = resolvePref()
                                         if (pref is ListPreference) {
@@ -585,7 +604,17 @@ fun StreamSettingsGlassScreen(
                                 )
                             }
                         } else if (row.kind == SettingsRowKind.BACKGROUND_PICKER) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = if (useGlasmio) {
+                                    Modifier.padding(
+                                        top = if (rowIdx > 0) 14.dp else 0.dp,
+                                        bottom = if (rowIdx < rows.lastIndex) 14.dp else 0.dp
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            ) {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && bgState.isWallpaperActive) {
                                     GlassWallpaperNoticeCard(
                                         backdrop = backgroundBackdrop,
@@ -597,6 +626,7 @@ fun StreamSettingsGlassScreen(
                                     imageVersion = bgState.imageVersion,
                                     blurredVersion = bgState.blurredVersion,
                                     backdrop = backgroundBackdrop,
+                                    useGlasmio = useGlasmio,
                                     onPickImage = callbacks::onPickCustomBackgroundImage,
                                     onClearImage = callbacks::onClearCustomBackgroundImage
                                 )
@@ -605,6 +635,9 @@ fun StreamSettingsGlassScreen(
                             GlassPreferenceItemRow(
                                 row = row,
                                 backdrop = backgroundBackdrop,
+                                useGlasmio = useGlasmio,
+                                firstInGroup = isFirstInGroup,
+                                lastInGroup = isLastInGroup,
                                 onClick = {
                                     val pref = resolvePref() ?: return@GlassPreferenceItemRow
                                     when (pref) {
@@ -649,6 +682,206 @@ fun StreamSettingsGlassScreen(
             }
         }
     }
+
+    if (useGlasmio) {
+        StreamSettingsGlasmioScaffold(
+            bgState = bgState,
+            floatingChrome = { combinedBackdrop, glasmioBackdrop ->
+                val glasmioTabs = buildZenithGlasmioNavTabs(categories)
+                val compactProgressState = remember { mutableFloatStateOf(0f) }
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                ) {
+                    GlassTopBar(
+                        title = activeTitle,
+                        backdrop = combinedBackdrop,
+                        navigationIcon = {
+                            GlassIconButton(
+                                iconRes = R.drawable.ic_m3_back,
+                                contentDescription = "Back",
+                                onClick = callbacks::onBackClicked,
+                                size = 42.dp,
+                                iconSize = 20.dp,
+                                backdrop = combinedBackdrop,
+                                nestedInGlass = true
+                            )
+                        }
+                    )
+                    if (!useFloatingBottomBar && glasmioTabs.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            GlasmioNavigationBar(
+                                items = glasmioTabs,
+                                selectedKey = selectedTabIndex,
+                                onSelected = ::animateToTab,
+                                onExpand = {},
+                                compactProgress = compactProgressState,
+                                compactSize = 44.dp,
+                                backdrop = glasmioBackdrop,
+                                style = GlasmioNavigationBarStyle.Horizontal,
+                                equalHorizontalTabs = false,
+                                modifier = Modifier
+                                    .widthIn(max = 560.dp)
+                                    .padding(horizontal = 16.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (useFloatingBottomBar && glasmioTabs.isNotEmpty()) {
+                    GlasmioNavigationBar(
+                        items = glasmioTabs,
+                        selectedKey = selectedTabIndex,
+                        onSelected = ::animateToTab,
+                        onExpand = {},
+                        compactProgress = compactProgressState,
+                        compactSize = 48.dp,
+                        backdrop = glasmioBackdrop,
+                        style = GlasmioNavigationBarStyle.Portrait,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .widthIn(max = 420.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 10.dp)
+                            .navigationBarsPadding()
+                    )
+                }
+            },
+            overlayContent = dialogOverlayContent,
+            body = bodyContent
+        )
+    } else {
+        LiquidGlassScaffold(
+            floatingChrome = { combinedBackdrop ->
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                ) {
+                    GlassTopBar(
+                        title = activeTitle,
+                        backdrop = combinedBackdrop,
+                        navigationIcon = {
+                            GlassIconButton(
+                                iconRes = R.drawable.ic_m3_back,
+                                contentDescription = "Back",
+                                onClick = callbacks::onBackClicked,
+                                size = 42.dp,
+                                iconSize = 20.dp,
+                                backdrop = combinedBackdrop,
+                                nestedInGlass = true
+                            )
+                        }
+                    )
+                    if (!useFloatingBottomBar && categories.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        GlassPillTabBar(
+                            tabs = tabTitles,
+                            pagerState = pagerState,
+                            onTabSelected = ::animateToTab,
+                            backdrop = combinedBackdrop
+                        )
+                    }
+                }
+
+                if (useFloatingBottomBar && navTabItems.isNotEmpty()) {
+                    LiquidFloatingBottomBar(
+                        tabs = navTabItems,
+                        pagerState = pagerState,
+                        onTabSelected = ::animateToTab,
+                        backdrop = combinedBackdrop,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+            },
+            overlayContent = dialogOverlayContent,
+            body = bodyContent
+        )
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+@Composable
+private fun StreamSettingsGlasmioScaffold(
+    bgState: UiBackgroundState,
+    floatingChrome: @Composable BoxScope.(combinedBackdrop: Backdrop, glasmioBackdrop: GlasmioLayerBackdrop) -> Unit,
+    overlayContent: @Composable BoxScope.(combinedBackdrop: Backdrop) -> Unit,
+    body: @Composable BoxScope.(backgroundBackdrop: Backdrop) -> Unit
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+
+    MoonlightLiquidGlassTheme(bgState = bgState) {
+        val colorScheme = MaterialTheme.colorScheme
+        val surfaceArgb = colorScheme.surface.toArgb()
+
+        LaunchedEffect(
+            bgState.backgroundSource,
+            bgState.effectiveBlurDp,
+            bgState.pureBlackTheme,
+            bgState.themeMode
+        ) {
+            activity?.let { act ->
+                UiBackgroundManager.applyWindowWallpaperFlags(act, surfaceArgb)
+            }
+        }
+
+        val backgroundBackdrop = rememberLayerBackdrop()
+        val contentBackdrop = rememberLayerBackdrop()
+        val combinedBackdrop = rememberCombinedBackdrop(backgroundBackdrop, contentBackdrop)
+        val glasmioBackdrop = rememberGlasmioLayerBackdrop()
+
+        ZenithGlasmioTheme(bgState = bgState) {
+            GlasmioBackdropProvider(backdrop = glasmioBackdrop) {
+                CompositionLocalProvider(
+                    LocalBackgroundBackdrop provides backgroundBackdrop,
+                    LocalContentBackdrop provides combinedBackdrop
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // Single Glasmio backdrop capture over BOTH our custom background layer
+                        // and the scrolling settings list (reuseContent = true avoids double draw).
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .glasmioLayerBackdrop(glasmioBackdrop, reuseContent = true)
+                                .trackBackdropPosition(glasmioBackdrop)
+                        ) {
+                            LiquidGlassBackgroundLayer(
+                                bgState = bgState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .layerBackdrop(backgroundBackdrop)
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .layerBackdrop(contentBackdrop)
+                            ) {
+                                body(backgroundBackdrop)
+                            }
+                        }
+
+                        floatingChrome(combinedBackdrop, glasmioBackdrop)
+
+                        overlayContent(combinedBackdrop)
+
+                        GlassDialogPortalOverlay(
+                            activity = activity,
+                            backdrop = combinedBackdrop
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -657,6 +890,7 @@ private fun GlassCustomBackgroundPickerCard(
     imageVersion: Long,
     blurredVersion: Long,
     backdrop: Backdrop,
+    useGlasmio: Boolean,
     onPickImage: () -> Unit,
     onClearImage: () -> Unit
 ) {
@@ -665,70 +899,85 @@ private fun GlassCustomBackgroundPickerCard(
         if (hasCustomImage) UiBackgroundManager.getCachedCustomBitmapOrLoadAsync(context) else null
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .settingsGlassCardSurface(cornerRadius = 22.dp)
-            .padding(16.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+    val cardContent: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.title_ui_background_pick_image),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(
-                        if (hasCustomImage) R.string.summary_ui_background_pick_image_set
-                        else R.string.summary_ui_background_pick_image_empty
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.title_ui_background_pick_image),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(
+                            if (hasCustomImage) R.string.summary_ui_background_pick_image_set
+                            else R.string.summary_ui_background_pick_image_empty
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (previewBmp != null && !previewBmp.isRecycled) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Image(
+                        bitmap = previewBmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    )
+                }
             }
-            if (previewBmp != null && !previewBmp.isRecycled) {
-                Spacer(modifier = Modifier.width(12.dp))
-                Image(
-                    bitmap = previewBmp.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                )
-            }
-        }
 
-        Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            GlassActionButton(
-                text = stringResource(R.string.ui_background_pick_action),
-                onClick = onPickImage,
-                primary = true,
-                backdrop = backdrop,
-                nestedInGlass = true,
-                modifier = Modifier.weight(1f)
-            )
-            if (hasCustomImage) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 GlassActionButton(
-                    text = stringResource(R.string.ui_background_clear_action),
-                    onClick = onClearImage,
-                    destructive = true,
+                    text = stringResource(R.string.ui_background_pick_action),
+                    onClick = onPickImage,
+                    primary = true,
                     backdrop = backdrop,
                     nestedInGlass = true,
                     modifier = Modifier.weight(1f)
                 )
+                if (hasCustomImage) {
+                    GlassActionButton(
+                        text = stringResource(R.string.ui_background_clear_action),
+                        onClick = onClearImage,
+                        destructive = true,
+                        backdrop = backdrop,
+                        nestedInGlass = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
+        }
+    }
+
+    if (useGlasmio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        GlasmioGroupedList(modifier = Modifier.fillMaxWidth()) {
+            cardContent()
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .settingsGlassCardSurface(cornerRadius = 22.dp)
+        ) {
+            cardContent()
         }
     }
 }
@@ -737,21 +986,43 @@ private fun GlassCustomBackgroundPickerCard(
 private fun GlassPreferenceItemRow(
     row: SettingsRowSnapshot,
     backdrop: Backdrop,
+    useGlasmio: Boolean,
+    firstInGroup: Boolean,
+    lastInGroup: Boolean,
     onClick: () -> Unit
 ) {
     val enabled = row.enabled
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
 
+    val surfaceModifier = if (useGlasmio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val separatorColor = LocalGlassColors.current.separator
+        val focusBorder = if (isFocused) {
+            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+        } else {
+            Modifier
+        }
+        Modifier
+            .glasmioGroupedListRowBackground(first = firstInGroup, last = lastInGroup)
+            .glasmioGroupedListSeparator(
+                color = separatorColor,
+                visible = !firstInGroup,
+                horizontalInset = 20.dp
+            )
+            .then(focusBorder)
+    } else {
+        Modifier.settingsGlassCardSurface(
+            cornerRadius = 20.dp,
+            isFocused = isFocused
+        )
+    }
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .then(surfaceModifier)
             .alpha(if (enabled) 1f else 0.42f)
-            .settingsGlassCardSurface(
-                cornerRadius = 20.dp,
-                isFocused = isFocused
-            )
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .clickable(
                 enabled = enabled,
@@ -759,7 +1030,7 @@ private fun GlassPreferenceItemRow(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
         Column(
             modifier = Modifier

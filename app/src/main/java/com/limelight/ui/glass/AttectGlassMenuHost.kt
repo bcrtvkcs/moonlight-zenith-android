@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
+import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -47,6 +48,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,11 +81,34 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.capsule.ContinuousRoundedRectangle
+import com.kyant.shapes.Capsule
 import com.limelight.R
 import com.limelight.ui.background.UiBackgroundManager
+import com.limelight.ui.background.UiBackgroundState
+import io.github.neoruaa.glasmio.core.IosTypography
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.core.SheetGroupedListBackgroundAlpha
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
+import io.github.neoruaa.glasmio.glass.rememberSharedGlassBackdrop
+import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as glasmioLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop as rememberGlasmioLayerBackdrop
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioSlider
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.roundToInt
 import studio.attect.limelight.GameAttectActivity
 import studio.attect.limelight.R as AttectR
 
@@ -441,6 +466,27 @@ private fun AttectGlassMenuScreen(
             AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_instantly_relay, actionId = GameAttectActivity.ACTION_NVIDIA_INSTANT_REPLAY),
             AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_record, actionId = GameAttectActivity.ACTION_NVIDIA_RECORD)
         )
+    }
+
+    if (isGlasmioSupported()) {
+        AttectGlasmioMenuScreenContent(
+            bgState = bgState,
+            entered = entered,
+            visible = visible,
+            subPicker = subPicker,
+            subPickerFlow = subPickerFlow,
+            quickState = quickState,
+            row1 = row1,
+            row2 = row2,
+            row3 = row3,
+            row4 = row4,
+            onAction = onAction,
+            onAudioOutputApplied = onAudioOutputApplied,
+            onKeyboardLayoutSelected = onKeyboardLayoutSelected,
+            onVideoEffectsApplied = onVideoEffectsApplied,
+            onDismiss = onDismiss
+        )
+        return
     }
 
     MoonlightLiquidGlassTheme(bgState = bgState) {
@@ -1104,6 +1150,604 @@ private fun AttectGlassRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+@Composable
+private fun AttectGlasmioMenuScreenContent(
+    bgState: UiBackgroundState,
+    entered: Boolean,
+    visible: Boolean,
+    subPicker: AttectGlassSubPicker,
+    subPickerFlow: MutableStateFlow<AttectGlassSubPicker>,
+    quickState: GameAttectActivity.QuickSettingsState,
+    row1: List<AttectGlassButtonSpec>,
+    row2: List<AttectGlassButtonSpec>,
+    row3: List<AttectGlassButtonSpec>,
+    row4: List<AttectGlassButtonSpec>,
+    onAction: (Int) -> Unit,
+    onAudioOutputApplied: (clientEnabled: Boolean, hostEnabled: Boolean) -> Unit,
+    onKeyboardLayoutSelected: (layoutValue: String) -> Unit,
+    onVideoEffectsApplied: (upscaler: String, sharpness: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    MoonlightLiquidGlassTheme(bgState = bgState) {
+        val colorScheme = MaterialTheme.colorScheme
+        ZenithGlasmioTheme(
+            bgState = bgState,
+            groupedListAlphaOverride = SheetGroupedListBackgroundAlpha
+        ) {
+            val panelBackdrop = rememberGlasmioLayerBackdrop()
+            val sharedBackdrop = rememberSharedGlassBackdrop(panelBackdrop, panelBackdrop)
+            val panelShape = remember { ContinuousRoundedRectangle(30.dp) }
+
+            GlasmioBackdropProvider(backdrop = sharedBackdrop) {
+                Box(
+                    contentAlignment = if (subPicker == AttectGlassSubPicker.NONE) Alignment.TopCenter else Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                if (subPicker != AttectGlassSubPicker.NONE) {
+                                    subPickerFlow.value = AttectGlassSubPicker.NONE
+                                } else {
+                                    onDismiss()
+                                }
+                            }
+                        )
+                ) {
+                    AnimatedVisibility(
+                        visible = entered && visible,
+                        enter = scaleIn(
+                            initialScale = 0.90f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.78f)
+                        ) + fadeIn(animationSpec = tween(180)),
+                        exit = scaleOut(
+                            targetScale = 0.93f,
+                            animationSpec = tween(140)
+                        ) + fadeOut(animationSpec = tween(140))
+                    ) {
+                        val menuFocusRequester = remember { FocusRequester() }
+                        LaunchedEffect(entered, visible, subPicker) {
+                            if (entered && visible) {
+                                runCatching { menuFocusRequester.requestFocus() }
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .fillMaxWidth()
+                                .widthIn(
+                                    max = when (subPicker) {
+                                        AttectGlassSubPicker.NONE -> 980.dp
+                                        AttectGlassSubPicker.VIDEO_UPSCALER -> 580.dp
+                                        else -> 440.dp
+                                    }
+                                )
+                                .focusRequester(menuFocusRequester)
+                                .focusGroup()
+                        ) {
+                            // Contained strictly inside the Attect panel bounds so the live game stream
+                            // outside stays 100% sharp and unblurred while Glasmio glass refracts cleanly.
+                            Spacer(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clip(panelShape)
+                                    .glasmioLayerBackdrop(panelBackdrop, reuseContent = true)
+                                    .trackBackdropPosition(panelBackdrop)
+                                    .drawWithCache {
+                                        val w = size.width
+                                        val h = size.height
+                                        val bgColor = colorScheme.surface.copy(alpha = 0.44f)
+                                        val c1 = Offset(w * 0.16f, h * 0.28f)
+                                        val r1 = (w * 0.38f).coerceAtLeast(1f)
+                                        val b1 = Brush.radialGradient(
+                                            colors = listOf(colorScheme.primary.copy(alpha = 0.34f), Color.Transparent),
+                                            center = c1,
+                                            radius = r1
+                                        )
+                                        val c2 = Offset(w * 0.84f, h * 0.72f)
+                                        val r2 = (w * 0.36f).coerceAtLeast(1f)
+                                        val b2 = Brush.radialGradient(
+                                            colors = listOf(colorScheme.tertiary.copy(alpha = 0.30f), Color.Transparent),
+                                            center = c2,
+                                            radius = r2
+                                        )
+                                        val lineBrush = Brush.linearGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                Color.White.copy(alpha = 0.18f),
+                                                colorScheme.primary.copy(alpha = 0.24f),
+                                                Color.Transparent
+                                            ),
+                                            start = Offset(0f, 0f),
+                                            end = Offset(w, h)
+                                        )
+                                        val lineEnd = Offset(w, h)
+                                        val lineStroke = h * 0.26f
+                                        onDrawBehind {
+                                            drawRect(bgColor)
+                                            drawCircle(brush = b1, radius = r1, center = c1)
+                                            drawCircle(brush = b2, radius = r2, center = c2)
+                                            drawLine(
+                                                brush = lineBrush,
+                                                start = Offset.Zero,
+                                                end = lineEnd,
+                                                strokeWidth = lineStroke
+                                            )
+                                        }
+                                    }
+                            )
+
+                            GlassSurface(
+                                backdrop = sharedBackdrop,
+                                shape = panelShape,
+                                material = NavigationGlassMaterial.RegularMedium,
+                                contentAlignment = Alignment.TopStart,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {}
+                                    )
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(if (subPicker == AttectGlassSubPicker.NONE) 12.dp else 18.dp)
+                                ) {
+                                    when (subPicker) {
+                                        AttectGlassSubPicker.NONE -> {
+                                            val handleButtonAction: (Int) -> Unit = { actionId ->
+                                                when (actionId) {
+                                                    GameAttectActivity.ACTION_AUDIO_OUTPUT ->
+                                                        subPickerFlow.value = AttectGlassSubPicker.AUDIO_OUTPUT
+                                                    GameAttectActivity.ACTION_KEYBOARD_LAYOUT ->
+                                                        subPickerFlow.value = AttectGlassSubPicker.KEYBOARD_LAYOUT
+                                                    GameAttectActivity.ACTION_VIDEO_UPSCALER -> {
+                                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                            subPickerFlow.value = AttectGlassSubPicker.VIDEO_UPSCALER
+                                                        } else {
+                                                            onAction(actionId)
+                                                        }
+                                                    }
+                                                    else -> onAction(actionId)
+                                                }
+                                            }
+                                            AttectGlasmioRow(row1, sharedBackdrop, handleButtonAction)
+                                            AttectGlasmioRow(row2, sharedBackdrop, handleButtonAction)
+                                            AttectGlasmioRow(row3, sharedBackdrop, handleButtonAction)
+                                            AttectGlasmioRow(row4, sharedBackdrop, handleButtonAction)
+                                        }
+                                        AttectGlassSubPicker.AUDIO_OUTPUT -> {
+                                            AttectGlasmioAudioPicker(
+                                                initialClient = quickState.clientAudioEnabled,
+                                                initialHost = quickState.hostAudioEnabled,
+                                                backdrop = sharedBackdrop,
+                                                onCancel = { subPickerFlow.value = AttectGlassSubPicker.NONE },
+                                                onConfirm = onAudioOutputApplied
+                                            )
+                                        }
+                                        AttectGlassSubPicker.KEYBOARD_LAYOUT -> {
+                                            AttectGlasmioKeyboardLayoutPicker(
+                                                selectedValue = quickState.keyboardLayoutValue,
+                                                backdrop = sharedBackdrop,
+                                                onCancel = { subPickerFlow.value = AttectGlassSubPicker.NONE },
+                                                onSelect = onKeyboardLayoutSelected
+                                            )
+                                        }
+                                        AttectGlassSubPicker.VIDEO_UPSCALER -> {
+                                            AttectGlasmioVideoUpscalerPicker(
+                                                initialUpscaler = quickState.upscalerValue,
+                                                initialSharpness = quickState.sharpnessPercent,
+                                                initialDebanding = quickState.debandingEnabled,
+                                                initialFakeHdr = quickState.fakeHdrEnabled,
+                                                backdrop = sharedBackdrop,
+                                                onLiveChange = onVideoEffectsApplied
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+@Composable
+private fun AttectGlasmioRow(
+    specs: List<AttectGlassButtonSpec>,
+    backdrop: GlasmioBackdrop,
+    onAction: (Int) -> Unit
+) {
+    val glassColors = LocalGlassColors.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        specs.forEach { spec ->
+            val focusInteraction = remember { MutableInteractionSource() }
+            val isFocused by focusInteraction.collectIsFocusedAsState()
+            val emphasis = when (spec.tone) {
+                AttectChipTone.STANDARD -> GlassEmphasis.Regular
+                AttectChipTone.PRIMARY,
+                AttectChipTone.DESTRUCTIVE,
+                AttectChipTone.NVIDIA -> GlassEmphasis.Prominent
+            }
+            val surfaceColor = when (spec.tone) {
+                AttectChipTone.STANDARD -> null
+                AttectChipTone.PRIMARY -> primaryColor.copy(alpha = 0.78f)
+                AttectChipTone.DESTRUCTIVE -> glassColors.destructive.copy(alpha = 0.84f)
+                AttectChipTone.NVIDIA -> Color(0xFF1F6B3B).copy(alpha = 0.86f)
+            }
+
+            GlassSurface(
+                backdrop = backdrop,
+                shape = Capsule(),
+                emphasis = emphasis,
+                navigationSurfaceColor = surfaceColor,
+                onClick = { onAction(spec.actionId) },
+                onLongClick = spec.longPressActionId?.let { longId -> { onAction(longId) } },
+                modifier = Modifier
+                    .weight(spec.weight)
+                    .height(44.dp)
+                    .then(
+                        if (isFocused) Modifier.border(2.dp, primaryColor, Capsule())
+                        else Modifier
+                    )
+                    .focusable(interactionSource = focusInteraction)
+            ) {
+                Text(
+                    text = spec.labelOverride ?: stringResource(id = spec.labelRes),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 11.sp,
+                        fontWeight = if (spec.tone != AttectChipTone.STANDARD) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = LocalContentColor.current,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+@Composable
+private fun AttectGlasmioAudioPicker(
+    initialClient: Boolean,
+    initialHost: Boolean,
+    backdrop: GlasmioBackdrop,
+    onCancel: () -> Unit,
+    onConfirm: (clientEnabled: Boolean, hostEnabled: Boolean) -> Unit
+) {
+    val glassColors = LocalGlassColors.current
+    var clientChecked by remember(initialClient) { mutableStateOf(initialClient) }
+    var hostChecked by remember(initialHost) { mutableStateOf(initialHost) }
+
+    Text(
+        text = stringResource(R.string.title_audio_output),
+        style = IosTypography.headline.copy(fontWeight = FontWeight.Bold),
+        color = glassColors.content
+    )
+    Text(
+        text = stringResource(R.string.summary_audio_output),
+        style = IosTypography.subheadline,
+        color = glassColors.secondaryContent
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
+
+    GlasmioGroupedList(modifier = Modifier.fillMaxWidth()) {
+        GlasmioListRow(
+            title = stringResource(R.string.audio_output_client),
+            showTopSeparator = false,
+            showDisclosure = false,
+            onClick = { clientChecked = !clientChecked },
+            trailing = {
+                GlasmioSwitch(
+                    checked = clientChecked,
+                    onCheckedChange = { clientChecked = it },
+                    backdrop = backdrop
+                )
+            }
+        )
+        GlasmioListRow(
+            title = stringResource(R.string.audio_output_host),
+            showTopSeparator = true,
+            showDisclosure = false,
+            onClick = { hostChecked = !hostChecked },
+            trailing = {
+                GlasmioSwitch(
+                    checked = hostChecked,
+                    onCheckedChange = { hostChecked = it },
+                    backdrop = backdrop
+                )
+            }
+        )
+    }
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        GlasmioButton(
+            onClick = onCancel,
+            backdrop = backdrop,
+            emphasis = GlassEmphasis.Regular,
+            size = GlasmioButtonSize.Medium,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(text = stringResource(android.R.string.cancel), maxLines = 1)
+        }
+        GlasmioButton(
+            onClick = { onConfirm(clientChecked, hostChecked) },
+            backdrop = backdrop,
+            emphasis = GlassEmphasis.Prominent,
+            size = GlasmioButtonSize.Medium,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(text = stringResource(android.R.string.ok), maxLines = 1)
+        }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+@Composable
+private fun ColumnScope.AttectGlasmioKeyboardLayoutPicker(
+    selectedValue: String,
+    backdrop: GlasmioBackdrop,
+    onCancel: () -> Unit,
+    onSelect: (layoutValue: String) -> Unit
+) {
+    val context = LocalContext.current
+    val glassColors = LocalGlassColors.current
+    val names = remember(context) { context.resources.getStringArray(R.array.host_keyboard_layout_names) }
+    val values = remember(context) { context.resources.getStringArray(R.array.host_keyboard_layout_values) }
+
+    Text(
+        text = stringResource(R.string.title_list_host_keyboard_layout),
+        style = IosTypography.headline.copy(fontWeight = FontWeight.Bold),
+        color = glassColors.content
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f, fill = false)
+            .verticalScroll(rememberScrollState())
+    ) {
+        GlasmioGroupedList(modifier = Modifier.fillMaxWidth()) {
+            values.forEachIndexed { index, value ->
+                val name = names.getOrNull(index) ?: value
+                val selected = value == selectedValue
+                GlasmioListRow(
+                    title = name,
+                    showTopSeparator = index > 0,
+                    showDisclosure = false,
+                    onClick = { onSelect(value) },
+                    trailing = {
+                        if (selected) {
+                            SfIcon(
+                                systemName = "checkmark",
+                                contentDescription = null,
+                                size = 18.dp,
+                                tint = glassColors.accent
+                            )
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    GlasmioButton(
+        onClick = onCancel,
+        backdrop = backdrop,
+        emphasis = GlassEmphasis.Regular,
+        size = GlasmioButtonSize.Medium,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(text = stringResource(android.R.string.cancel), maxLines = 1)
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+@Composable
+private fun ColumnScope.AttectGlasmioVideoUpscalerPicker(
+    initialUpscaler: String,
+    initialSharpness: Int,
+    initialDebanding: Boolean,
+    initialFakeHdr: Boolean,
+    backdrop: GlasmioBackdrop,
+    onLiveChange: (upscaler: String, sharpness: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val glassColors = LocalGlassColors.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val names = remember(context) { context.resources.getStringArray(R.array.video_upscaler_names) }
+    val values = remember(context) { context.resources.getStringArray(R.array.video_upscaler_values) }
+
+    var selectedUpscaler by remember(initialUpscaler) { mutableStateOf(initialUpscaler) }
+    var sharpness by remember(initialSharpness) { mutableStateOf(initialSharpness.coerceIn(0, 100)) }
+    var debanding by remember(initialDebanding) { mutableStateOf(initialDebanding) }
+    var fakeHdr by remember(initialFakeHdr) { mutableStateOf(initialFakeHdr) }
+
+    fun emitLive(
+        up: String = selectedUpscaler,
+        sharp: Int = sharpness,
+        deband: Boolean = debanding,
+        hdr: Boolean = fakeHdr
+    ) {
+        selectedUpscaler = up
+        sharpness = sharp
+        debanding = deband
+        fakeHdr = hdr
+        onLiveChange(up, sharp, deband, hdr)
+    }
+
+    Text(
+        text = stringResource(R.string.title_video_upscaler),
+        style = IosTypography.headline.copy(fontWeight = FontWeight.Bold),
+        color = glassColors.content
+    )
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f, fill = false)
+            .verticalScroll(rememberScrollState())
+    ) {
+        val pairs = remember(values, names) { values.indices.chunked(2) }
+        val chipShape = remember { ContinuousRoundedRectangle(16.dp) }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            pairs.forEach { rowIndices ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    rowIndices.forEach { index ->
+                        val value = values[index]
+                        val name = names.getOrNull(index) ?: value
+                        val selected = value == selectedUpscaler
+                        GlassSurface(
+                            backdrop = backdrop,
+                            shape = chipShape,
+                            emphasis = if (selected) GlassEmphasis.Prominent else GlassEmphasis.Regular,
+                            navigationSurfaceColor = if (selected) primaryColor.copy(alpha = 0.78f) else null,
+                            onClick = { emitLive(up = value) },
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                            ) {
+                                if (selected) {
+                                    SfIcon(
+                                        systemName = "checkmark",
+                                        contentDescription = null,
+                                        size = 15.dp,
+                                        tint = LocalContentColor.current
+                                    )
+                                }
+                                Text(
+                                    text = name,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = LocalContentColor.current,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    if (rowIndices.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        // Native GlasmioSlider for live sharpness adjustment
+        val sharpnessEnabled = selectedUpscaler != "none"
+        GlasmioGroupedList(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (sharpnessEnabled) 1f else 0.45f)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.title_video_sharpness),
+                    style = IosTypography.subheadline,
+                    color = glassColors.content,
+                    maxLines = 1
+                )
+                GlasmioSlider(
+                    value = sharpness.toFloat(),
+                    onValueChange = { raw ->
+                        val stepped = ((raw / 5f).roundToInt() * 5).coerceIn(0, 100)
+                        if (sharpnessEnabled && stepped != sharpness) {
+                            emitLive(sharp = stepped)
+                        }
+                    },
+                    valueRange = 0f..100f,
+                    enabled = sharpnessEnabled,
+                    backdrop = backdrop,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "$sharpness%",
+                    style = IosTypography.subheadline.copy(fontWeight = FontWeight.Bold),
+                    color = glassColors.accent
+                )
+            }
+        }
+
+        // Side-by-side Debanding & Fake-HDR toggles using GlasmioGroupedList + GlasmioSwitch
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            GlasmioGroupedList(modifier = Modifier.weight(1f)) {
+                GlasmioListRow(
+                    title = stringResource(R.string.title_video_debanding),
+                    showTopSeparator = false,
+                    showDisclosure = false,
+                    onClick = { emitLive(deband = !debanding) },
+                    trailing = {
+                        GlasmioSwitch(
+                            checked = debanding,
+                            onCheckedChange = { emitLive(deband = it) },
+                            backdrop = backdrop
+                        )
+                    }
+                )
+            }
+            GlasmioGroupedList(modifier = Modifier.weight(1f)) {
+                GlasmioListRow(
+                    title = stringResource(R.string.title_video_fake_hdr),
+                    showTopSeparator = false,
+                    showDisclosure = false,
+                    onClick = { emitLive(hdr = !fakeHdr) },
+                    trailing = {
+                        GlasmioSwitch(
+                            checked = fakeHdr,
+                            onCheckedChange = { emitLive(hdr = it) },
+                            backdrop = backdrop
+                        )
+                    }
                 )
             }
         }
