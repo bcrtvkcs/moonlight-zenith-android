@@ -165,7 +165,7 @@
     <string name="msg_add_pc">Připojování k PC…</string>
     <string name="addpc_unknown_host">Nezdařilo se připojit k adrese PC. Ujistěte se, že v adrese není překlep.</string>
     <string name="addpc_wrong_sitelocal">Tahle adresa nevypadá správně. Musíte zadat veřejnou IP vašeho routeru, pokud chcete streamovat přes Internet.</string>
-    <string name="category_basic_settings">Základní nastavení</string>
+    <string name="category_basic_settings">Nastavení zobrazení</string>
     <string name="title_resolution_list">Rozlišení videa</string>
     <string name="summary_resolution_list">Zvyšte přo zlepšení ostrosti obrazu. Snižte pro lepší výkon na levnějších zařízeních nebo pomalejších sítích.</string>
     <string name="summary_audio_config_list">Povolit 5.1 nebo 7.1 prostorový zvuk pro systémy domácího kina</string>
@@ -304,4 +304,5 @@
     <string name="audio_output_host">Počítač (Hostitel)</string>
     <string name="audio_output_both">Toto zařízení + Počítač</string>
     <string name="audio_output_none">Žádný (Ztlumeno)</string>
+    <string name="nav_short_basic">Zobrazení</string>
 </resources>

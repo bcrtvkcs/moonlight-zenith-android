@@ -120,7 +120,7 @@
     <string name="addpc_unknown_host">பிசி முகவரியை தீர்க்க முடியவில்லை. முகவரியில் நீங்கள் எழுத்துப்பிழை செய்யவில்லை என்பதை உறுதிப்படுத்திக் கொள்ளுங்கள்.</string>
     <string name="addpc_enter_ip">நீங்கள் ஒரு ஐபி முகவரியை உள்ளிட வேண்டும்</string>
     <string name="addpc_wrong_sitelocal">அந்த முகவரி சரியாகத் தெரியவில்லை. இணையத்தில் ச்ட்ரீமிங் செய்ய உங்கள் திசைவியின் பொது ஐபி முகவரியைப் பயன்படுத்த வேண்டும்.</string>
-    <string name="category_basic_settings">அடிப்படை அமைப்புகள்</string>
+    <string name="category_basic_settings">திரை அமைப்புகள்</string>
     <string name="title_resolution_list">வீடியோ தீர்மானம்</string>
     <string name="summary_resolution_list">பட தெளிவை மேம்படுத்த அதிகரிக்கவும். குறைந்த இறுதி சாதனங்கள் மற்றும் மெதுவான நெட்வொர்க்குகளில் சிறந்த செயல்திறனுக்கான குறைவு.</string>
     <string name="title_native_res_dialog">சொந்த தீர்மான எச்சரிக்கை</string>
@@ -282,4 +282,5 @@
     <string name="audio_output_host">கணினி (ஹோஸ்ட்)</string>
     <string name="audio_output_both">இந்த சாதனம் + கணினி</string>
     <string name="audio_output_none">ஏதுமில்லை (ஒலியடக்கப்பட்டது)</string>
+    <string name="nav_short_basic">திரை</string>
 </resources>

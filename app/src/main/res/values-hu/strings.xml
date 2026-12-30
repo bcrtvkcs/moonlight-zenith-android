@@ -76,7 +76,7 @@
     <string name="title_native_res_dialog">Natív felbontás figyelmeztetés</string>
     <string name="summary_resolution_list">Növeld a jobb képélességhez, csökkentsd a jobb teljesítményhez az alsóbb kategóriás eszközökön és a lassabb hálózatokon.</string>
     <string name="title_resolution_list">Videó felbontás</string>
-    <string name="category_basic_settings">Alapbeállítások</string>
+    <string name="category_basic_settings">Kijelzőbeállítások</string>
     <string name="addpc_wrong_sitelocal">Ez a cím nem tűnik megfelelőnek. Az interneten történő streameléshez a számítógép nyilvános IP-címét kell használnod.</string>
     <string name="addpc_enter_ip">Meg kell adnod egy IP-címet</string>
     <string name="addpc_unknown_host">Nem sikerült feloldani a számítógép azonostóját. Győződj meg arról, hogy nem írtad el a címet.</string>
@@ -282,4 +282,5 @@
     <string name="audio_output_host">Számítógép (Gazdagép)</string>
     <string name="audio_output_both">Ez az eszköz + Számítógép</string>
     <string name="audio_output_none">Nincs (Némítva)</string>
+    <string name="nav_short_basic">Kijelző</string>
 </resources>

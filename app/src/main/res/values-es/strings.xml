@@ -73,7 +73,7 @@
     <string name="addpc_unknown_host">Imposible resolver la dirección del PC. Asegúrate que no hay ningún error en la dirección.</string>
     <string name="addpc_enter_ip">Debes introducir una dirección IP</string>
     <!-- Preferences -->
-    <string name="category_basic_settings">Configuración básica</string>
+    <string name="category_basic_settings">Configuración de pantalla</string>
     <string name="title_resolution_list">Seleccionar resolución</string>
     <string name="summary_resolution_list">Establecer unos valores demasiado altos puede causar retraso o cierres inesperados.</string>
     <string name="title_seekbar_bitrate">Seleccionar bitrate de vídeo</string>
@@ -316,4 +316,5 @@
     <string name="audio_output_host">PC (Host)</string>
     <string name="audio_output_both">Este dispositivo + PC</string>
     <string name="audio_output_none">Ninguno (Silenciado)</string>
+    <string name="nav_short_basic">Pantalla</string>
 </resources>

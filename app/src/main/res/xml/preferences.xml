@@ -43,6 +43,11 @@
             android:summary="@string/summary_frame_pacing"
             android:defaultValue="latency" />
         <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_reduce_refresh_rate"
+            android:title="@string/title_checkbox_reduce_refresh_rate"
+            android:summary="@string/summary_checkbox_reduce_refresh_rate"
+            android:defaultValue="false" />
+        <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_stretch_video"
             android:title="@string/title_checkbox_stretch_video"
             android:summary="@string/summary_checkbox_stretch_video"
@@ -51,6 +56,11 @@
             android:key="checkbox_enable_hdr"
             android:title="@string/title_enable_hdr"
             android:summary="@string/summary_enable_hdr"
+            android:defaultValue="false" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_full_range"
+            android:title="@string/title_full_range"
+            android:summary="@string/summary_full_range"
             android:defaultValue="false" />
         <com.limelight.preferences.M3ListPreference
             android:key="list_video_upscaler"
@@ -79,6 +89,27 @@
             android:title="@string/title_video_fake_hdr"
             android:summary="@string/summary_video_fake_hdr"
             android:defaultValue="false" />
+        <com.limelight.preferences.M3ListPreference
+            android:key="video_format"
+            android:title="@string/title_video_format"
+            android:entries="@array/video_format_names"
+            android:entryValues="@array/video_format_values"
+            android:summary="@string/summary_video_format"
+            android:defaultValue="auto" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_async_video_decoder"
+            android:title="@string/title_async_video_decoder"
+            android:summary="@string/summary_async_video_decoder"
+            android:defaultValue="false" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_enable_adpf"
+            android:title="@string/title_enable_adpf"
+            android:summary="@string/summary_enable_adpf"
+            android:defaultValue="true" />
+        <com.limelight.preferences.M3ActionPreference
+            android:key="pref_codec_diagnostics"
+            android:title="@string/title_codec_diagnostics"
+            android:summary="@string/summary_codec_diagnostics" />
         <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_enable_sops"
             android:title="@string/title_checkbox_enable_sops"
@@ -246,6 +277,46 @@
             android:entryValues="@array/native_touch_long_press_duration_values"
             android:defaultValue="500" />
         <com.limelight.preferences.M3SwitchPreference
+            android:defaultValue="false"
+            android:key="checkbox_show_onscreen_controls"
+            android:summary="@string/summary_checkbox_show_onscreen_controls"
+            android:title="@string/title_checkbox_show_onscreen_controls" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:defaultValue="false"
+            android:key="checkbox_only_show_L3R3"
+            android:summary="@string/summary_only_l3r3"
+            android:title="@string/title_only_l3r3" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:defaultValue="true"
+            android:key="checkbox_show_guide_button"
+            android:summary="@string/summary_show_guide_button"
+            android:title="@string/title_show_guide_button" />
+        <com.limelight.preferences.M3SwitchPreference
+            android:key="checkbox_vibrate_osc"
+            android:title="@string/title_checkbox_vibrate_osc"
+            android:summary="@string/summary_checkbox_vibrate_osc"
+            android:defaultValue="true" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_osc_opacity"
+            android:dialogTitle="@string/dialog_title_osc_opacity"
+            android:dialogMessage="@string/summary_osc_opacity"
+            seekbar:min="0"
+            seekbar:step="1"
+            android:max="100"
+            android:defaultValue="90"
+            android:summary="@string/summary_osc_opacity"
+            android:text="@string/suffix_osc_opacity"
+            android:title="@string/title_osc_opacity" />
+        <com.limelight.preferences.ConfirmDeleteOscPreference
+            android:key="pref_reset_osc"
+            android:persistent="false"
+            android:title="@string/title_reset_osc"
+            android:summary="@string/summary_reset_osc"
+            android:dialogTitle="@string/dialog_title_reset_osc"
+            android:dialogMessage="@string/dialog_text_reset_osc"
+            android:positiveButtonText="@string/yes"
+            android:negativeButtonText="@string/no" />
+        <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_absolute_mouse_mode"
             android:title="@string/title_checkbox_absolute_mouse_mode"
             android:summary="@string/summary_checkbox_absolute_mouse_mode"
@@ -283,49 +354,6 @@
             android:title="@string/title_checkbox_snappy_input"
             android:summary="@string/summary_checkbox_snappy_input"
             android:defaultValue="false" />
-    </com.limelight.preferences.M3PreferenceCategory>
-
-    <com.limelight.preferences.M3PreferenceCategory
-        android:key="category_onscreen_controls"
-        android:title="@string/category_on_screen_controls_settings">
-        <com.limelight.preferences.M3SwitchPreference
-            android:defaultValue="false"
-            android:key="checkbox_show_onscreen_controls"
-            android:summary="@string/summary_checkbox_show_onscreen_controls"
-            android:title="@string/title_checkbox_show_onscreen_controls" />
-        <com.limelight.preferences.M3SwitchPreference
-            android:defaultValue="false"
-            android:key="checkbox_only_show_L3R3"
-            android:summary="@string/summary_only_l3r3"
-            android:title="@string/title_only_l3r3" />
-        <com.limelight.preferences.M3SwitchPreference
-            android:defaultValue="true"
-            android:key="checkbox_show_guide_button"
-            android:summary="@string/summary_show_guide_button"
-            android:title="@string/title_show_guide_button" />
-        <com.limelight.preferences.M3SwitchPreference
-            android:key="checkbox_vibrate_osc"
-            android:title="@string/title_checkbox_vibrate_osc"
-            android:summary="@string/summary_checkbox_vibrate_osc"
-            android:defaultValue="true" />
-        <com.limelight.preferences.SeekBarPreference
-            android:key="seekbar_osc_opacity"
-            android:dialogTitle="@string/dialog_title_osc_opacity"
-            android:dialogMessage="@string/summary_osc_opacity"
-            seekbar:min="0"
-            seekbar:step="1"
-            android:max="100"
-            android:defaultValue="90"
-            android:summary="@string/summary_osc_opacity"
-            android:text="@string/suffix_osc_opacity"
-            android:title="@string/title_osc_opacity" />
-        <com.limelight.preferences.ConfirmDeleteOscPreference
-            android:title="@string/title_reset_osc"
-            android:summary="@string/summary_reset_osc"
-            android:dialogTitle="@string/dialog_title_reset_osc"
-            android:dialogMessage="@string/dialog_text_reset_osc"
-            android:positiveButtonText="@string/yes"
-            android:negativeButtonText="@string/no" />
     </com.limelight.preferences.M3PreferenceCategory>
 
     <com.limelight.preferences.M3PreferenceCategory
@@ -496,42 +524,6 @@
             android:entries="@array/pip_controls_names"
             android:entryValues="@array/pip_controls_values"
             android:defaultValue="track" />
-    </com.limelight.preferences.M3PreferenceCategory>
-
-    <com.limelight.preferences.M3PreferenceCategory
-        android:key="category_advanced_settings"
-        android:title="@string/category_advanced_settings">
-        <com.limelight.preferences.M3ListPreference
-            android:key="video_format"
-            android:title="@string/title_video_format"
-            android:entries="@array/video_format_names"
-            android:entryValues="@array/video_format_values"
-            android:summary="@string/summary_video_format"
-            android:defaultValue="auto" />
-        <com.limelight.preferences.M3SwitchPreference
-            android:key="checkbox_full_range"
-            android:title="@string/title_full_range"
-            android:summary="@string/summary_full_range"
-            android:defaultValue="false" />
-        <com.limelight.preferences.M3SwitchPreference
-            android:key="checkbox_reduce_refresh_rate"
-            android:title="@string/title_checkbox_reduce_refresh_rate"
-            android:summary="@string/summary_checkbox_reduce_refresh_rate"
-            android:defaultValue="false" />
-        <com.limelight.preferences.M3SwitchPreference
-            android:key="checkbox_enable_adpf"
-            android:title="@string/title_enable_adpf"
-            android:summary="@string/summary_enable_adpf"
-            android:defaultValue="true" />
-        <com.limelight.preferences.M3SwitchPreference
-            android:key="checkbox_async_video_decoder"
-            android:title="@string/title_async_video_decoder"
-            android:summary="@string/summary_async_video_decoder"
-            android:defaultValue="false" />
-        <com.limelight.preferences.M3ActionPreference
-            android:key="pref_codec_diagnostics"
-            android:title="@string/title_codec_diagnostics"
-            android:summary="@string/summary_codec_diagnostics" />
         <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_enable_perf_overlay"
             android:title="@string/title_enable_perf_overlay"

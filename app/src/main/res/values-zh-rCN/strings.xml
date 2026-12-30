@@ -104,7 +104,7 @@
     <string name="addpc_enter_ip">请输入一个IP地址</string>
     <string name="addpc_wrong_sitelocal"> 该地址似乎不正确。 您必须使用路由器的公共IP地址通过Internet进行串流。 </string>
     <!-- Preferences -->
-    <string name="category_basic_settings"> 基本设置 </string>
+    <string name="category_basic_settings">显示设置</string>
     <string name="title_resolution_list"> 视频分辨率 </string>
     <string name="summary_resolution_list">高分辨率提升图像清晰度。低分辨率提升在低端设备和较慢网络中的串流体验。</string>
     <string name="title_fps_list"> 视频帧数 </string>
@@ -315,4 +315,5 @@
     <string name="audio_output_host">电脑 (主机)</string>
     <string name="audio_output_both">本设备 + 电脑</string>
     <string name="audio_output_none">无 (静音)</string>
+    <string name="nav_short_basic">显示</string>
 </resources>

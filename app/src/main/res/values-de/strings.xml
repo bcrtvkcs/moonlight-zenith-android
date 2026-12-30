@@ -125,7 +125,7 @@
     <string name="addpc_enter_ip">Du musst eine IP-Adresse eingeben</string>
     <string name="addpc_wrong_sitelocal">Diese Adresse sieht falsch aus. Du musst die öffentliche IP-Adresse deines Routers benutzen, um übers Internet zu Streamen.</string>
     <!-- Preferences -->
-    <string name="category_basic_settings">Allgemeine Einstellungen</string>
+    <string name="category_basic_settings">Anzeigeeinstellungen</string>
     <string name="title_resolution_list">Videoauflösung</string>
     <string name="summary_resolution_list">Erhöhen für klarere Bilder. Reduzieren für flüssigere Darstellung auf langsameren Geräten und Netzwerken.</string>
     <string name="title_fps_list">Video Framerate</string>
@@ -317,4 +317,5 @@
     <string name="audio_output_host">PC (Host)</string>
     <string name="audio_output_both">Dieses Gerät + PC</string>
     <string name="audio_output_none">Keine (Stumm)</string>
+    <string name="nav_short_basic">Anzeige</string>
 </resources>

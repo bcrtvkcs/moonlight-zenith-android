@@ -73,7 +73,7 @@
     <string name="addpc_unknown_host">Adres achterhalen is mislukt. Controleer het ingevoerde adres op typfouten.</string>
     <string name="addpc_enter_ip">IP-adres invoeren is verplicht</string>
     <!-- Preferences -->
-    <string name="category_basic_settings">Basis­instellingen</string>
+    <string name="category_basic_settings">Weergave-instellingen</string>
     <string name="title_resolution_list">Video­resolutie</string>
     <string name="summary_resolution_list">Te hoge instellingen kunnen crashes en haperingen veroorzaken.</string>
     <string name="title_seekbar_bitrate">Video-bitsnelheid</string>
@@ -303,4 +303,5 @@
     <string name="audio_output_host">PC (Host)</string>
     <string name="audio_output_both">Dit apparaat + PC</string>
     <string name="audio_output_none">Geen (Gedempt)</string>
+    <string name="nav_short_basic">Weergave</string>
 </resources>

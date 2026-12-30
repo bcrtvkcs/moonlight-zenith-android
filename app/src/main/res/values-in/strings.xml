@@ -96,7 +96,7 @@
     <string name="applist_quit_confirmation">Anda yakin ingin keluar dari aplikasi yang sedang berjalan\? Semua data yang belum disimpan akan hilang.</string>
     <string name="applist_details_id">ID Aplikasi:</string>
     <string name="addpc_wrong_sitelocal">Alamat itu sepertinya salah. Anda harus menggunakan alamat IP publik perute untuk streaming melalui Internet.</string>
-    <string name="category_basic_settings">Pengaturan dasar</string>
+    <string name="category_basic_settings">Pengaturan tampilan</string>
     <string name="title_fps_list">Kecepatan bingkai video</string>
     <string name="summary_fps_list">Tingkatkan untuk streaming video yang lebih lancar. Turunkan untuk kinerja yang lebih baik pada perangkat kelas bawah.</string>
     <string name="title_seekbar_bitrate">Kecepatan bit video</string>
@@ -294,4 +294,5 @@
     <string name="audio_output_host">PC (Host)</string>
     <string name="audio_output_both">Perangkat ini + PC</string>
     <string name="audio_output_none">Tidak ada (Bisu)</string>
+    <string name="nav_short_basic">Tampilan</string>
 </resources>

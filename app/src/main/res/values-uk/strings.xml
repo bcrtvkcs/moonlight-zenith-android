@@ -72,7 +72,7 @@
     <string name="addpc_unknown_host">Неможливо знайти пристрій за вказаною адресою. Переконайтеся, що ви не зробили помилок під час його написання.</string>
     <string name="addpc_enter_ip">Ви повинні ввести IP адресу</string>
     <!-- Preferences -->
-    <string name="category_basic_settings">Загальні налаштування</string>
+    <string name="category_basic_settings">Налаштування екрана</string>
     <string name="title_resolution_list">Роздільна здатність</string>
     <string name="summary_resolution_list">Вибір надто високого значення для свого пристрою може викликати сповільнення на нешвидких мережах, або вильоти на менш потужних пристроях.</string>
     <string name="title_seekbar_bitrate">Швидкість потоку відео</string>
@@ -314,4 +314,5 @@
     <string name="audio_output_host">ПК (Хост)</string>
     <string name="audio_output_both">Цей пристрій + ПК</string>
     <string name="audio_output_none">Немає (Без звуку)</string>
+    <string name="nav_short_basic">Екран</string>
 </resources>

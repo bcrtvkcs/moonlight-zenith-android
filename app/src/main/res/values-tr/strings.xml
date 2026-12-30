@@ -123,7 +123,7 @@
     <string name="addpc_fail">Belirtilen bilgisayara bağlanılamıyor. Gerekli bağlantı noktalarına güvenlik duvarı üzerinden izin verildiğinden emin olun.</string>
     <string name="addpc_unknown_host">Bilgisayar adresi çözümlenemiyor. Adreste yazım hatası yapmadığınızdan emin olun.</string>
     <string name="addpc_enter_ip">Bir IP adresi girmelisiniz</string>
-    <string name="category_basic_settings">Temel Ayarlar</string>
+    <string name="category_basic_settings">Görüntü Ayarları</string>
     <string name="summary_resolution_list">Görüntü netliğini artırmak için yükseltin. Düşük güçteki cihazlarda ve daha yavaş ağlarda daha iyi performans için azaltın.</string>
     <string name="title_native_res_dialog">Yerel çözünürlük uyarısı</string>
     <string name="title_fps_list">Video kare hızı</string>
@@ -381,10 +381,10 @@
     <string name="summary_settings_nav_style">Ayarlar ekranında üst sekmeler veya yüzen alt gezinme çubuğu arasında seçim yapın</string>
     <string name="settings_nav_style_tabs">Sekmeli</string>
     <string name="settings_nav_style_floating_bottom_bar">Yüzen Alt Çubuk</string>
-    <string name="nav_short_basic">Temel</string>
+    <string name="nav_short_basic">Görüntü</string>
     <string name="nav_short_audio">Ses</string>
     <string name="nav_short_gamepad">Kumanda</string>
-    <string name="nav_short_input">Giriş</string>
+    <string name="nav_short_input">Girdi</string>
     <string name="nav_short_osc">Dokunmatik</string>
     <string name="nav_short_ui">Arayüz</string>
     <string name="nav_short_advanced">Gelişmiş</string>
@@ -422,8 +422,8 @@
     <string name="audio_backend_audiotrack">Android AudioTrack (Klasik)</string>
     <string name="pacing_ultra_low_latency">Ultra Düşük Gecikme (EWMA / Warp)</string>
     <string name="pacing_raw">RAW (Doğrudan Sunum)</string>
-    <string name="title_checkbox_snappy_input">Keskin giriş modu (Snappy Input)</string>
-    <string name="summary_checkbox_snappy_input">Daha hızlı tepki için dokunmatik geçmiş birleştirmesini azaltır, dokunmatik tıklama gecikmesini kısaltır ve giriş önceliğini yükseltir</string>
+    <string name="title_checkbox_snappy_input">Keskin girdi modu (Snappy Input)</string>
+    <string name="summary_checkbox_snappy_input">Daha hızlı tepki için dokunmatik geçmiş birleştirmesini azaltır, dokunmatik tıklama gecikmesini kısaltır ve girdi önceliğini yükseltir</string>
     <string name="title_async_video_decoder">Deneysel asenkron video çözücü</string>
     <string name="summary_async_video_decoder">Sorgulama döngüsü yerine olay tabanlı MediaCodec.Callback kullanır (çökme olursa otomatik senkron moda döner)</string>
     <string name="title_video_upscaler">Vulkan video ölçekleyici</string>

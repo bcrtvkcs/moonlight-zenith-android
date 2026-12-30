@@ -136,7 +136,7 @@
     <string name="addpc_unknown_host">Unable to resolve PC address. Make sure you didn\'t make a typo in the address.</string>
     <string name="addpc_enter_ip">You must enter an IP address</string>
     <string name="addpc_wrong_sitelocal">That address doesn\'t look right. You must use your router\'s public IP address for streaming over the Internet.</string>
-    <string name="category_basic_settings">Basic Settings</string>
+    <string name="category_basic_settings">Displeja iestatījumi</string>
     <string name="title_resolution_list">Video resolution</string>
     <string name="summary_resolution_list">Increase to improve image clarity. Decrease for better performance on lower end devices and slower networks.</string>
     <string name="title_native_res_dialog">Native Resolution Warning</string>
@@ -287,4 +287,5 @@
     <string name="audio_output_host">Dators (Resursdators)</string>
     <string name="audio_output_both">Šī ierīce + Dators</string>
     <string name="audio_output_none">Nav (Izslēgts)</string>
+    <string name="nav_short_basic">Displejs</string>
 </resources>

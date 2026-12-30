@@ -79,7 +79,7 @@
     <string name="title_native_res_dialog">Cảnh báo độ phân giải gốc</string>
     <string name="summary_resolution_list">Tăng để cải thiện độ rõ của hình ảnh. Giảm để có hiệu năng tốt hơn trên các thiết bị tầm thấp hơn và các mạng chậm hơn.</string>
     <string name="title_resolution_list">Độ phân giải video</string>
-    <string name="category_basic_settings">Cài đặt cơ bản</string>
+    <string name="category_basic_settings">Cài đặt hiển thị</string>
     <string name="addpc_wrong_sitelocal">Địa chỉ đó trông không đúng. Bạn phải sử dụng địa chỉ IP công khai của router để stream qua Internet.</string>
     <string name="addpc_enter_ip">Bạn phải nhập một địa chỉ IP</string>
     <string name="addpc_unknown_host">Không thể xử lý địa chỉ PC. Hãy chắc chắn là bạn không mắc lỗi chính tả trong địa chỉ.</string>
@@ -304,4 +304,5 @@
     <string name="audio_output_host">PC (Máy chủ)</string>
     <string name="audio_output_both">Thiết bị này + PC</string>
     <string name="audio_output_none">Không có (Tắt tiếng)</string>
+    <string name="nav_short_basic">Hiển thị</string>
 </resources>

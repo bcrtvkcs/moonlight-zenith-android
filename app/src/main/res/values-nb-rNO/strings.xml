@@ -70,7 +70,7 @@
     <string name="title_audio_config_list">Kringlydsoppsett</string>
     <string name="category_audio_settings">Lydinnstillinger</string>
     <string name="title_resolution_list">Videooppløsning</string>
-    <string name="category_basic_settings">Grunnleggende innstillinger</string>
+    <string name="category_basic_settings">Skjerminnstillinger</string>
     <string name="addpc_enter_ip">Du må skrive inn en IP-adresse</string>
     <string name="addpc_success">Datamaskin tillagt</string>
     <string name="msg_add_pc">Kobler til PC-en …</string>
@@ -302,4 +302,5 @@
     <string name="audio_output_host">PC (Vert)</string>
     <string name="audio_output_both">Denne enheten + PC</string>
     <string name="audio_output_none">Ingen (Dempet)</string>
+    <string name="nav_short_basic">Skjerm</string>
 </resources>

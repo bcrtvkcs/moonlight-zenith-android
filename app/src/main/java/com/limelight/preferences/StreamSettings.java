@@ -125,9 +125,7 @@ public class StreamSettings extends AppCompatActivity {
         if ("category_audio_settings".equals(key)) return R.drawable.ic_nav_audio;
         if ("category_gamepad_settings".equals(key)) return R.drawable.ic_nav_gamepad;
         if ("category_input_settings".equals(key)) return R.drawable.ic_nav_input;
-        if ("category_onscreen_controls".equals(key)) return R.drawable.ic_nav_osc;
         if ("category_ui_settings".equals(key)) return R.drawable.ic_nav_ui;
-        if ("category_advanced_settings".equals(key)) return R.drawable.ic_nav_advanced;
         return R.drawable.ic_settings;
     }
 
@@ -136,9 +134,7 @@ public class StreamSettings extends AppCompatActivity {
         if ("category_audio_settings".equals(key)) return getString(R.string.nav_short_audio);
         if ("category_gamepad_settings".equals(key)) return getString(R.string.nav_short_gamepad);
         if ("category_input_settings".equals(key)) return getString(R.string.nav_short_input);
-        if ("category_onscreen_controls".equals(key)) return getString(R.string.nav_short_osc);
         if ("category_ui_settings".equals(key)) return getString(R.string.nav_short_ui);
-        if ("category_advanced_settings".equals(key)) return getString(R.string.nav_short_advanced);
         return fallbackTitle != null ? fallbackTitle.toString() : "";
     }
 
@@ -1455,13 +1451,13 @@ public class StreamSettings extends AppCompatActivity {
             refreshStreamingPreferenceStates();
             PreferenceScreen screen = getPreferenceScreen();
 
-            PreferenceCategory advCategory =
-                    (PreferenceCategory) findPreference("category_advanced_settings");
-            if (advCategory != null) {
+            PreferenceCategory displayCategory =
+                    (PreferenceCategory) findPreference("category_basic_settings");
+            if (displayCategory != null) {
                 Preference adpfPref = findPreference(PreferenceConfiguration.ENABLE_ADPF_PREF_STRING);
                 if (adpfPref != null) {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                        advCategory.removePreference(adpfPref);
+                        displayCategory.removePreference(adpfPref);
                     } else if (!AdpfHintHelper.isSupported(getActivity())) {
                         adpfPref.setEnabled(false);
                         if (adpfPref instanceof CheckBoxPreference) {
@@ -1470,26 +1466,41 @@ public class StreamSettings extends AppCompatActivity {
                         adpfPref.setSummary(R.string.summary_enable_adpf_unsupported);
                     }
                 }
-                Preference diagPref = findPreference(PreferenceConfiguration.CODEC_DIAGNOSTICS_PREF_STRING);
-                if (diagPref != null) {
-                    diagPref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
-                        @Override
-                        public boolean onPreferenceClick(Preference preference) {
-                            Activity act = SettingsFragment.this.getActivity();
-                            if (act instanceof StreamSettings) {
-                                ((StreamSettings) act).showCodecDiagnosticsDialog();
-                            }
-                            return true;
+            }
+            Preference diagPref = findPreference(PreferenceConfiguration.CODEC_DIAGNOSTICS_PREF_STRING);
+            if (diagPref != null) {
+                diagPref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+                    @Override
+                    public boolean onPreferenceClick(Preference preference) {
+                        Activity act = SettingsFragment.this.getActivity();
+                        if (act instanceof StreamSettings) {
+                            ((StreamSettings) act).showCodecDiagnosticsDialog();
                         }
-                    });
-                }
+                        return true;
+                    }
+                });
             }
 
-            // hide on-screen controls category on non touch screen devices
+            // Hide on-screen controls preferences on non-touchscreen devices
             if (!getActivity().getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
-                PreferenceCategory category =
-                        (PreferenceCategory) findPreference("category_onscreen_controls");
-                screen.removePreference(category);
+                PreferenceCategory inputCategory =
+                        (PreferenceCategory) findPreference("category_input_settings");
+                if (inputCategory != null) {
+                    String[] oscKeys = new String[]{
+                            "checkbox_show_onscreen_controls",
+                            "checkbox_only_show_L3R3",
+                            "checkbox_show_guide_button",
+                            "checkbox_vibrate_osc",
+                            "seekbar_osc_opacity",
+                            "pref_reset_osc"
+                    };
+                    for (String oscKey : oscKeys) {
+                        Preference oscPref = findPreference(oscKey);
+                        if (oscPref != null) {
+                            inputCategory.removePreference(oscPref);
+                        }
+                    }
+                }
             }
 
             // Hide remote desktop mouse mode on pre-Oreo (which doesn't have pointer capture)
@@ -1551,10 +1562,11 @@ public class StreamSettings extends AppCompatActivity {
             if (!((Vibrator)getActivity().getSystemService(Context.VIBRATOR_SERVICE)).hasVibrator()) {
                 category_gamepad_settings.removePreference(findPreference("checkbox_vibrate_fallback"));
                 category_gamepad_settings.removePreference(findPreference("seekbar_vibrate_fallback_strength"));
-                // The entire OSC category may have already been removed by the touchscreen check above
-                PreferenceCategory category = (PreferenceCategory) findPreference("category_onscreen_controls");
-                if (category != null) {
-                    category.removePreference(findPreference("checkbox_vibrate_osc"));
+                // OSC vibration preference may have already been removed by the touchscreen check above
+                PreferenceCategory inputCategory = (PreferenceCategory) findPreference("category_input_settings");
+                Preference vibrateOscPref = findPreference("checkbox_vibrate_osc");
+                if (inputCategory != null && vibrateOscPref != null) {
+                    inputCategory.removePreference(vibrateOscPref);
                 }
             }
             else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||

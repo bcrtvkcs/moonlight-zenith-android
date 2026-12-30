@@ -119,7 +119,7 @@
     <string name="addpc_enter_ip">Vous devez entrer une adresse IP</string>
     <string name="addpc_wrong_sitelocal">Cette adresse ne semble pas correcte. Vous devez utiliser l\'adresse IP publique de votre routeur pour le streaming depuis Internet.</string>
     <!-- Preferences -->
-    <string name="category_basic_settings">Paramètres de base</string>
+    <string name="category_basic_settings">Paramètres d\'affichage</string>
     <string name="title_resolution_list">Résolution vidéo</string>
     <string name="summary_resolution_list">Augmentez pour une meilleure clarté de l\'image. Réduisez pour de meilleures performances sur les appareils bas de gamme et les réseaux lents.</string>
     <string name="title_fps_list">Fréquence d\'images vidéo</string>
@@ -315,4 +315,5 @@
     <string name="audio_output_host">PC (Hôte)</string>
     <string name="audio_output_both">Cet appareil + PC</string>
     <string name="audio_output_none">Aucun (Muet)</string>
+    <string name="nav_short_basic">Affichage</string>
 </resources>

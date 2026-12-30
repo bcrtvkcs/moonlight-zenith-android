@@ -179,7 +179,7 @@
     <string name="category_input_settings">Ρυθμίσεις εισόδου</string>
     <string name="title_checkbox_touchscreen_trackpad">Χρήση της οθόνης αφής ως trackpad</string>
     <string name="summary_checkbox_multi_controller">Η απενεργοποίηση αυτής της επιλογής αναγκάζει ένα gamepad να είναι πάντα παρόν</string>
-    <string name="category_basic_settings">Βασικές ρυθμίσεις</string>
+    <string name="category_basic_settings">Ρυθμίσεις οθόνης</string>
     <string name="summary_resolution_list">Αυξήστε για να βελτιώσετε την ευκρίνεια της εικόνας. Μειώστε για καλύτερη απόδοση σε συσκευές χαμηλότερων επιδόσεων και σε πιο αργά δίκτυα.</string>
     <string name="title_native_res_dialog">Προειδοποίηση εγγενούς ανάλυσης</string>
     <string name="text_native_res_dialog">Οι λειτουργίες εγγενούς ανάλυσης δεν υποστηρίζονται επίσημα από το GeForce Experience, επομένως δεν θα ορίσει το ίδιο την ανάλυση της οθόνης υποδοχής σας. Θα πρέπει να τη ρυθμίσετε χειροκίνητα κατά τη διάρκεια του παιχνιδιού.
@@ -305,4 +305,5 @@
     <string name="audio_output_host">Υπολογιστής (Κεντρικός)</string>
     <string name="audio_output_both">Αυτή η συσκευή + Υπολογιστής</string>
     <string name="audio_output_none">Κανένα (Σίγαση)</string>
+    <string name="nav_short_basic">Οθόνη</string>
 </resources>

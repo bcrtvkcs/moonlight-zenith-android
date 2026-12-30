@@ -113,7 +113,7 @@
     <string name="applist_quit_confirmation">Наистина ли искате да затворите работещото приложение? Всички незапазени данни ще бъдат загубени.</string>
     <string name="title_add_pc">Ръчно добавяне на компютър</string>
     <string name="addpc_fail">Не може да се установи връзка с посочения компютър. Уверете се, че необходимите портове са разрешени в защитната стена.</string>
-    <string name="category_basic_settings">Основни настройки</string>
+    <string name="category_basic_settings">Настройки на дисплея</string>
     <string name="addpc_success">Компютърът е добавен успешно</string>
     <string name="addpc_enter_ip">Трябва да въведете IP адрес</string>
     <string name="addpc_wrong_sitelocal">Този адрес не изглежда правилен. Трябва да използвате публичния IP адрес на рутера си, за да имате достъп през Интернет.</string>
@@ -282,4 +282,5 @@
     <string name="audio_output_host">Компютър (Хост)</string>
     <string name="audio_output_both">Това устройство + Компютър</string>
     <string name="audio_output_none">Няма (Заглушен)</string>
+    <string name="nav_short_basic">Дисплей</string>
 </resources>

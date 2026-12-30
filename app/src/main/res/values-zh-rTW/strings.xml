@@ -105,7 +105,7 @@
     <string name="addpc_enter_ip">請輸入一個 IP 位址</string>
     <string name="addpc_wrong_sitelocal">該位址似乎不正確。 您必須使用路由器的公共 IP 位址透過乙太網路進行串流。</string>
     <!-- Preferences -->
-    <string name="category_basic_settings">基本設定</string>
+    <string name="category_basic_settings">顯示設定</string>
     <string name="title_resolution_list">視訊解析度</string>
     <string name="summary_resolution_list">高解析度提升圖像清晰度。低解析度提升在低效能裝置和較慢網路中的串流體驗。</string>
     <string name="title_fps_list">視訊影格速率</string>
@@ -316,4 +316,5 @@
     <string name="audio_output_host">電腦 (主機)</string>
     <string name="audio_output_both">本裝置 + 電腦</string>
     <string name="audio_output_none">無 (靜音)</string>
+    <string name="nav_short_basic">顯示</string>
 </resources>

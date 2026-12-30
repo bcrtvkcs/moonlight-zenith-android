@@ -67,7 +67,7 @@
     <string name="applist_details_id">מספר אפליקציה:</string>
     <string name="title_add_pc">הוספת מחשב ידנית</string>
     <string name="addpc_enter_ip">חייב להכניס כתובת IP</string>
-    <string name="category_basic_settings">הגדרות בסיסיות</string>
+    <string name="category_basic_settings">הגדרות תצוגה</string>
     <string name="title_resolution_list">רזולוציית וידיאו</string>
     <string name="title_native_res_dialog">אזהרת רזולוצייה טבעית</string>
     <string name="title_fps_list">פריימים לשניה</string>
@@ -302,4 +302,5 @@
     <string name="audio_output_host">מחשב (מארח)</string>
     <string name="audio_output_both">מכשיר זה + מחשב</string>
     <string name="audio_output_none">ללא (מושתק)</string>
+    <string name="nav_short_basic">תצוגה</string>
 </resources>

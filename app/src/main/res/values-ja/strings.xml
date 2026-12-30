@@ -71,7 +71,7 @@
     <string name="addpc_unknown_host">コンピュータのアドレスが解決できません。コンピュータのアドレスを確認してください</string>
     <string name="addpc_enter_ip">IPアドレスを入力してください</string>
     <!-- Preferences -->
-    <string name="category_basic_settings">基本的な設定</string>
+    <string name="category_basic_settings">ディスプレイ設定</string>
     <string name="title_resolution_list">解像度とフレームレート</string>
     <string name="summary_resolution_list">品質が高いほどラグとクラッシュが発生しやすくなります</string>
     <string name="title_seekbar_bitrate">映像のビットレート</string>
@@ -313,4 +313,5 @@
     <string name="audio_output_host">PC (ホスト)</string>
     <string name="audio_output_both">このデバイス + PC</string>
     <string name="audio_output_none">なし (ミュート)</string>
+    <string name="nav_short_basic">ディスプレイ</string>
 </resources>

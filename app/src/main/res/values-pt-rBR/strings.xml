@@ -148,7 +148,7 @@
     <string name="addpc_unknown_host">Não foi possível encontrar o PC. Certifique-se de que não cometeu um erro de digitação no endereço.</string>
     <string name="addpc_enter_ip">Você deve inserir um endereço de IP</string>
     <string name="category_input_settings">Configurações de Controles</string>
-    <string name="category_basic_settings">Configurações Básicas</string>
+    <string name="category_basic_settings">Configurações de tela</string>
     <string name="title_resolution_list">Resolução</string>
     <string name="summary_resolution_list">Aumente para melhorar a clareza da imagem. Diminua para melhor desempenho em dispositivos de baixo custo e redes mais lentas.</string>
     <string name="title_native_res_dialog">Alerta de Resolução Nativa</string>
@@ -298,4 +298,5 @@
     <string name="audio_output_host">PC (Host)</string>
     <string name="audio_output_both">Este dispositivo + PC</string>
     <string name="audio_output_none">Nenhum (Mudo)</string>
+    <string name="nav_short_basic">Tela</string>
 </resources>

@@ -680,7 +680,7 @@ data class SettingsNavTabItem(
 )
 
 /**
- * Resolves the icon & compact 1-word label for each of Moonlight Zenith's 7 settings categories.
+ * Resolves the icon & compact 1-word label for each of Moonlight Zenith's 5 settings categories.
  */
 @Composable
 fun resolveSettingsNavTabItem(categoryKey: String?, fallbackTitle: String): SettingsNavTabItem {
@@ -705,20 +705,10 @@ fun resolveSettingsNavTabItem(categoryKey: String?, fallbackTitle: String): Sett
             shortLabel = stringResource(R.string.nav_short_input),
             iconRes = R.drawable.ic_nav_input
         )
-        "category_onscreen_controls" -> SettingsNavTabItem(
-            key = categoryKey,
-            shortLabel = stringResource(R.string.nav_short_osc),
-            iconRes = R.drawable.ic_nav_osc
-        )
         "category_ui_settings" -> SettingsNavTabItem(
             key = categoryKey,
             shortLabel = stringResource(R.string.nav_short_ui),
             iconRes = R.drawable.ic_nav_ui
-        )
-        "category_advanced_settings" -> SettingsNavTabItem(
-            key = categoryKey,
-            shortLabel = stringResource(R.string.nav_short_advanced),
-            iconRes = R.drawable.ic_nav_advanced
         )
         else -> SettingsNavTabItem(
             key = categoryKey.orEmpty(),

@@ -82,7 +82,7 @@
     <string name="addpc_unknown_host">PC의 IP주소를 확인할 수 없습니다. 주소에 오타가 없는지 확인하십시오.</string>
     <string name="addpc_enter_ip">반드시 IP주소를 입력해야 합니다</string>
     <!-- Preferences -->
-    <string name="category_basic_settings">기본 설정</string>
+    <string name="category_basic_settings">디스플레이 설정</string>
     <string name="title_resolution_list">해상도 설정</string>
     <string name="summary_resolution_list">해상도가 높을수록 선명하지만 저사양기기를 사용하거나 네트워크 연결이 느리다면 해상도를 낮추십시오.</string>
     <string name="title_seekbar_bitrate">비트레이트 타겟 지정</string>
@@ -318,4 +318,5 @@
     <string name="audio_output_host">PC (호스트)</string>
     <string name="audio_output_both">이 기기 + PC</string>
     <string name="audio_output_none">없음 (음소거)</string>
+    <string name="nav_short_basic">디스플레이</string>
 </resources>

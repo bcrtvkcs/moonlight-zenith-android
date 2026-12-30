@@ -106,7 +106,7 @@
     <string name="addpc_enter_ip">Trebuie să introduci o adresa IP</string>
     <string name="addpc_wrong_sitelocal">Adresa introdusă nu pare corectă. Pentru conectare prin Internet, este nevoie de adresa publică a routerului.</string>
     <!-- Preferences -->
-    <string name="category_basic_settings">Setări de bază</string>
+    <string name="category_basic_settings">Setări afișaj</string>
     <string name="title_resolution_list">Rezolutia video</string>
     <string name="summary_resolution_list">Crește-o pentru a îmbunătăți claritatea imaginii. Descrește-o pentru dispozitive neperformante sau conexiune slabă.</string>
     <string name="title_fps_list">Rata cadrelor</string>
@@ -298,4 +298,5 @@
     <string name="audio_output_host">PC (Gazdă)</string>
     <string name="audio_output_both">Acest dispozitiv + PC</string>
     <string name="audio_output_none">Niciuna (Mut)</string>
+    <string name="nav_short_basic">Afișaj</string>
 </resources>

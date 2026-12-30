@@ -254,7 +254,7 @@
     <string name="applist_menu_hide_app">Ukryj aplikację</string>
     <string name="applist_menu_details">Wyświetl szczegóły</string>
     <string name="addpc_fail">Nie można połączyć się z określonym komputerem. Upewnij się, że wymagane porty są dozwolone przez zaporę sieciową.</string>
-    <string name="category_basic_settings">Ustawienia podstawowe</string>
+    <string name="category_basic_settings">Ustawienia wyświetlania</string>
     <string name="text_native_res_dialog">Natywna rozdzielczość i/lub liczba klatek na sekundę mogą nie być obsługiwane przez serwer streamingu. Prawdopodobnie konieczne będzie ręczne skonfigurowanie odpowiedniego niestandardowego trybu wyświetlania dla komputera hosta.
 \n
 \nJeśli zdecydujesz się utworzyć niestandardową rozdzielczość w panelu sterowania NVIDIA aby dopasować ustawienia ekranu, upewnij się, że przeczytałeś i zrozumiałeś ostrzeżenie firmy NVIDIA dotyczące możliwego uszkodzenia monitora, niestabilności komputera i innych potencjalnych problemów.
@@ -303,4 +303,5 @@
     <string name="audio_output_host">Komputer (Host)</string>
     <string name="audio_output_both">To urządzenie + Komputer</string>
     <string name="audio_output_none">Brak (Wyciszony)</string>
+    <string name="nav_short_basic">Ekran</string>
 </resources>
