@@ -387,18 +387,8 @@ public class NvHTTP {
             }
         };
 
-        javax.net.ssl.SSLSocketFactory sslSocketFactory;
-        try {
-            SSLContext sc = SSLContext.getInstance("TLS");
-            sc.init(new KeyManager[] { keyManager }, new TrustManager[] { trustManager }, SHARED_SECURE_RANDOM);
-            sslSocketFactory = sc.getSocketFactory();
-        } catch (NoSuchAlgorithmException | KeyManagementException e) {
-            throw new RuntimeException(e);
-        }
-
         httpClientLongConnectTimeout = new OkHttpClient.Builder()
                 .connectionPool(NO_IDLE_CONNECTION_POOL)
-                .sslSocketFactory(sslSocketFactory, trustManager)
                 .hostnameVerifier(hv)
                 .readTimeout(READ_TIMEOUT, TimeUnit.MILLISECONDS)
                 .connectTimeout(LONG_CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
@@ -777,8 +767,18 @@ public class NvHTTP {
     // This hack is Android-specific but we do it on all platforms
     // because it doesn't really matter
     private OkHttpClient performAndroidTlsHack(OkHttpClient client) {
-        // SSLSocketFactory is already configured once on the shared OkHttpClient builders
-        return client;
+        // Creating a fresh SSLContext per request is REQUIRED:
+        // 1) Avoids legacy Android SSLv3 fallback issues.
+        // 2) Keeps ClientSessionContext empty so Conscrypt never attempts TLS 1.3 PSK
+        //    session resumption on a subsequent request (e.g. launchApp after getServerInfo);
+        //    Sunshine's OpenSSL mTLS server rejects resumed sessions with TLSV1_ALERT_INTERNAL_ERROR.
+        try {
+            SSLContext sc = SSLContext.getInstance("TLS");
+            sc.init(new KeyManager[] { keyManager }, new TrustManager[] { trustManager }, SHARED_SECURE_RANDOM);
+            return client.newBuilder().sslSocketFactory(sc.getSocketFactory(), trustManager).build();
+        } catch (NoSuchAlgorithmException | KeyManagementException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private HttpUrl.Builder createUrlBuilder(HttpUrl baseUrl, String path) {
