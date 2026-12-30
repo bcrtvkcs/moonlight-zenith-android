@@ -259,8 +259,12 @@ public class NvHTTP {
 
     private static volatile X509TrustManager cachedDefaultTrustManager;
     private static final SecureRandom SHARED_SECURE_RANDOM = new SecureRandom();
-    private static final ConnectionPool SHARED_CONNECTION_POOL =
-            new ConnectionPool(5, 30, TimeUnit.SECONDS);
+    // MUST keep maxIdleConnections = 0: Sunshine's ~SunshineHTTPS() calls synchronous
+    // ssl::stream::shutdown(ec) when its 5s request timeout expires, blocking its single
+    // HTTPS io_context thread if the client holds an idle keep-alive TLS socket without
+    // reading/replying to close_notify.
+    private static final ConnectionPool NO_IDLE_CONNECTION_POOL =
+            new ConnectionPool(0, 1, TimeUnit.MILLISECONDS);
 
     private static X509TrustManager getDefaultTrustManager() {
         X509TrustManager cached = cachedDefaultTrustManager;
@@ -393,7 +397,7 @@ public class NvHTTP {
         }
 
         httpClientLongConnectTimeout = new OkHttpClient.Builder()
-                .connectionPool(SHARED_CONNECTION_POOL)
+                .connectionPool(NO_IDLE_CONNECTION_POOL)
                 .sslSocketFactory(sslSocketFactory, trustManager)
                 .hostnameVerifier(hv)
                 .readTimeout(READ_TIMEOUT, TimeUnit.MILLISECONDS)
