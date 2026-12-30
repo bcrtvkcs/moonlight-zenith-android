@@ -725,7 +725,6 @@ fun StreamSettingsGlassScreen(
                                 compactSize = 44.dp,
                                 backdrop = glasmioBackdrop,
                                 style = GlasmioNavigationBarStyle.Horizontal,
-                                equalHorizontalTabs = false,
                                 modifier = Modifier
                                     .widthIn(max = 560.dp)
                                     .padding(horizontal = 16.dp)
