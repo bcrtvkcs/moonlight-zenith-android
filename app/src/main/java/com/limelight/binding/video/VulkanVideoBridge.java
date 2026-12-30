@@ -164,7 +164,7 @@ public final class VulkanVideoBridge {
     @TargetApi(Build.VERSION_CODES.Q)
     public VulkanVideoBridge(VulkanVideoConfig initialConfig) {
         this.currentConfig = initialConfig;
-        this.cachedActiveStatusFlags = initialConfig != null ? initialConfig.upscalerMode : VulkanVideoConfig.UPSCALER_NONE;
+        this.cachedActiveStatusFlags = initialConfig != null ? initialConfig.upscalerMode : VulkanVideoConfig.MODE_NONE;
     }
 
     public void setFallbackListener(OnFallbackListener listener) {
@@ -434,11 +434,11 @@ public final class VulkanVideoBridge {
 
         StringBuilder sb = new StringBuilder();
         switch (activeMode) {
-            case VulkanVideoConfig.UPSCALER_SGSR: sb.append("SGSR"); break;
-            case VulkanVideoConfig.UPSCALER_SGSR_HQ: sb.append("SGSR HQ"); break;
-            case VulkanVideoConfig.UPSCALER_FSR1: sb.append("FSR 1"); break;
-            case VulkanVideoConfig.UPSCALER_NIS: sb.append("NIS"); break;
-            case VulkanVideoConfig.UPSCALER_CAS: sb.append("CAS"); break;
+            case VulkanVideoConfig.MODE_SGSR: sb.append("SGSR"); break;
+            case VulkanVideoConfig.MODE_SGSR_HQ: sb.append("SGSR HQ"); break;
+            case VulkanVideoConfig.MODE_FSR1: sb.append("FSR 1"); break;
+            case VulkanVideoConfig.MODE_NIS: sb.append("NIS"); break;
+            case VulkanVideoConfig.MODE_CAS: sb.append("CAS"); break;
             default: sb.append("Bypass"); break;
         }
         if (deband) sb.append(" + Deband");

@@ -1927,27 +1927,6 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 return false;
             }
 
-            // Release the EXACT VK/modifier state recorded on handleKeyDown so lifting Shift
-            // before a character key on non-US layouts never leaves a repeating stuck key on the host.
-            int activeKeySlot = (event.getDeviceId() << 16) ^ (keyCode & 0xFFFF);
-            SentKeyRecord sentRecord = activeHostKeys.get(activeKeySlot);
-            if (sentRecord != null) {
-                activeHostKeys.delete(activeKeySlot);
-                if (!sentRecord.sentAsUtf8 && sentRecord.vkCode != 0) {
-                    byte modifier = getModifierState(event);
-                    sendHostKey(sentRecord.vkCode, KeyboardPacket.KEY_UP, modifier, sentRecord.flags);
-                    if (sentRecord.syntheticShiftPressed) {
-                        sendHostSyntheticShift(KeyboardPacket.KEY_UP, (byte) (modifier & ~KeyboardPacket.MODIFIER_SHIFT));
-                    }
-                }
-                if (sentRecord.physicalShiftSuppressed && event.isShiftPressed()) {
-                    // Restore physical Shift if still held after releasing the shifted character
-                    sendHostKey((short) 0x80A0, KeyboardPacket.KEY_DOWN, getModifierState(event), (byte) 0);
-                }
-                releaseSyntheticChordModifiers(keyCode);
-                return true;
-            }
-
             int rawUnicode = event.getUnicodeChar();
             int unicodeChar = ((rawUnicode & KeyCharacterMap.COMBINING_ACCENT) == 0)
                     ? (rawUnicode & KeyCharacterMap.COMBINING_ACCENT_MASK)
