@@ -840,19 +840,31 @@ public class StreamSettings extends AppCompatActivity {
                 reduceRefreshPref.setEnabled("balanced".equals(framePacing));
             }
 
-            // 4. Explain Auto -> AudioTrack routing when AudioFX is enabled
-            boolean audioFxEnabled = sp.getBoolean("checkbox_enable_audiofx", false);
-            String audioBackend = sp.getString(
+            // 4. Migrate legacy "auto" audio backend to "oboe" and gray out AudioFX when Oboe is selected
+            String rawAudioBackend = sp.getString(
                     PreferenceConfiguration.AUDIO_BACKEND_PREF_STRING,
                     PreferenceConfiguration.DEFAULT_AUDIO_BACKEND
             );
+            boolean useAudioTrack = PreferenceConfiguration.AUDIO_BACKEND_AUDIOTRACK.equals(rawAudioBackend);
             Preference audioBackendPref = findPreference(PreferenceConfiguration.AUDIO_BACKEND_PREF_STRING);
+            if (!useAudioTrack && !PreferenceConfiguration.AUDIO_BACKEND_OBOE.equals(rawAudioBackend)) {
+                sp.edit().putString(
+                        PreferenceConfiguration.AUDIO_BACKEND_PREF_STRING,
+                        PreferenceConfiguration.AUDIO_BACKEND_OBOE
+                ).apply();
+                if (audioBackendPref instanceof ListPreference) {
+                    ((ListPreference) audioBackendPref).setValue(PreferenceConfiguration.AUDIO_BACKEND_OBOE);
+                }
+            }
             if (audioBackendPref != null) {
-                audioBackendPref.setSummary(
-                        (audioFxEnabled && PreferenceConfiguration.AUDIO_BACKEND_AUTO.equals(audioBackend))
-                                ? R.string.summary_audio_backend_audiofx_fallback
-                                : R.string.summary_audio_backend
-                );
+                audioBackendPref.setSummary(R.string.summary_audio_backend);
+            }
+            Preference audioFxPref = findPreference("checkbox_enable_audiofx");
+            if (audioFxPref != null) {
+                audioFxPref.setEnabled(useAudioTrack);
+                audioFxPref.setSummary(useAudioTrack
+                        ? R.string.summary_checkbox_enable_audiofx
+                        : R.string.summary_audiofx_disabled_with_oboe);
             }
         }
 

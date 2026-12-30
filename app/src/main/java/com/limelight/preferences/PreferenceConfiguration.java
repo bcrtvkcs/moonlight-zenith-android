@@ -88,7 +88,7 @@ public class PreferenceConfiguration {
     public static final String AUDIO_BACKEND_AUTO = "auto";
     public static final String AUDIO_BACKEND_OBOE = "oboe";
     public static final String AUDIO_BACKEND_AUDIOTRACK = "audiotrack";
-    public static final String DEFAULT_AUDIO_BACKEND = AUDIO_BACKEND_AUTO;
+    public static final String DEFAULT_AUDIO_BACKEND = AUDIO_BACKEND_OBOE;
     private static final String USB_DRIVER_PREF_SRING = "checkbox_usb_driver";
     private static final String VIDEO_FORMAT_PREF_STRING = "video_format";
     private static final String ONSCREEN_CONTROLLER_PREF_STRING = "checkbox_show_onscreen_controls";
@@ -718,7 +718,15 @@ public class PreferenceConfiguration {
             config.audioConfiguration = MoonBridge.AUDIO_CONFIGURATION_STEREO;
         }
 
-        config.audioBackend = prefs.getString(AUDIO_BACKEND_PREF_STRING, DEFAULT_AUDIO_BACKEND);
+        String rawAudioBackend = prefs.getString(AUDIO_BACKEND_PREF_STRING, DEFAULT_AUDIO_BACKEND);
+        if (AUDIO_BACKEND_AUDIOTRACK.equals(rawAudioBackend)) {
+            config.audioBackend = AUDIO_BACKEND_AUDIOTRACK;
+        } else {
+            config.audioBackend = AUDIO_BACKEND_OBOE;
+            if (!AUDIO_BACKEND_OBOE.equals(rawAudioBackend)) {
+                prefs.edit().putString(AUDIO_BACKEND_PREF_STRING, AUDIO_BACKEND_OBOE).apply();
+            }
+        }
         config.videoFormat = getVideoFormatValue(context);
         config.framePacing = getFramePacingValue(context);
 
@@ -810,7 +818,8 @@ public class PreferenceConfiguration {
         config.gamepadMouseSpeedTenths = prefs.getInt(GAMEPAD_MOUSE_SPEED_PREF_STRING, DEFAULT_MOUSE_SPEED_TENTHS);
         config.enableLatencyToast = prefs.getBoolean(LATENCY_TOAST_PREF_STRING, DEFAULT_LATENCY_TOAST);
         config.absoluteMouseMode = prefs.getBoolean(ABSOLUTE_MOUSE_MODE_PREF_STRING, DEFAULT_ABSOLUTE_MOUSE_MODE);
-        config.enableAudioFx = prefs.getBoolean(ENABLE_AUDIO_FX_PREF_STRING, DEFAULT_ENABLE_AUDIO_FX);
+        config.enableAudioFx = AUDIO_BACKEND_AUDIOTRACK.equals(config.audioBackend) &&
+                prefs.getBoolean(ENABLE_AUDIO_FX_PREF_STRING, DEFAULT_ENABLE_AUDIO_FX);
         config.reduceRefreshRate = prefs.getBoolean(REDUCE_REFRESH_RATE_PREF_STRING, DEFAULT_REDUCE_REFRESH_RATE);
         config.fullRange = prefs.getBoolean(FULL_RANGE_PREF_STRING, DEFAULT_FULL_RANGE);
         config.gamepadTouchpadAsMouse = prefs.getBoolean(GAMEPAD_TOUCHPAD_AS_MOUSE_PREF_STRING, DEFAULT_GAMEPAD_TOUCHPAD_AS_MOUSE);

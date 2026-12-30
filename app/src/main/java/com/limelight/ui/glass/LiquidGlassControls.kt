@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -719,17 +720,17 @@ fun resolveSettingsNavTabItem(categoryKey: String?, fallbackTitle: String): Sett
 }
 
 /**
- * Liquid Glass Floating Bottom Navigation Bar with true 1:1 [PagerState] synchronization.
+ * Apple iOS 26 / `Kyant0/AndroidLiquidGlass` (`LiquidBottomTabs`) Floating Bottom Navigation Bar.
  *
- * Features:
- * - Outer full-capsule Liquid Glass dock floating above the gesture bar (`backdrop` refracts
- *   scrolling settings cards right behind it).
- * - Inner sliding **Liquid Glass lens bubble** driven directly 1:1 by [pagerState] (zero double-
- *   animation lag) using single-pass `lens()` over `dockContentBackdrop` (eliminating triple blur).
- * - Pressing & dragging the active tab swells the entire dock by +5%, dynamically shifts the dock
- *   horizontally toward the finger's screen X offset (0 at screen center, ±16dp at screen edges),
- *   and drives [pagerState.scrollToPage] directly 1:1 via a single conflated `snapshotFlow`
- *   collector (zero coroutine cancellations or mid-transition stalls!), snapping smoothly on lift.
+ * Key behavior:
+ * - Responsive 5-tab capsule fitting all 5 settings tabs cleanly without horizontal scroll clutter.
+ * - At REST (and during normal pager swipes), the active selection indicator is a clean, flat
+ *   translucent pill (`scale = 1.0f`, ZERO AGSL `lens()` and ZERO `dockContentBackdrop` FBO work),
+ *   gliding 1:1 via `graphicsLayer` with zero per-frame recompositions.
+ * - ONLY when the user presses or drags on the tab bar does the selection indicator swell into a
+ *   magnified refractive Liquid Glass droplet (`drawBackdrop(dockContentBackdrop)` + `lens()` +
+ *   `Highlight` + `InnerShadow` + subtle outer dock swell & finger-following shift), smoothly
+ *   settling back to the flat resting pill on lift.
  */
 @Composable
 fun LiquidFloatingBottomBar(
@@ -746,18 +747,17 @@ fun LiquidFloatingBottomBar(
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
 
-    val itemWidthDp = 90.dp
-    val itemWidthPx = with(density) { itemWidthDp.toPx() }
     val dockPaddingHorizontal = 7.dp
     val dockPaddingVertical = 6.dp
     val dockPadPx = with(density) { dockPaddingHorizontal.toPx() }
-    val dockHeight = 80.dp
-    val maxShiftPx = with(density) { 16.dp.toPx() }
+    val dockHeight = 76.dp
+    val maxShiftPx = with(density) { 14.dp.toPx() }
+    val dragSlopPx = with(density) { 8.dp.toPx() }
 
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
 
-    var isHoldingActiveTab by remember { mutableStateOf(false) }
-    var scrubIndexFloat by remember { mutableFloatStateOf(pagerState.currentPage.toFloat()) }
+    var isPressingBar by remember { mutableStateOf(false) }
+    var scrubTargetFloat by remember { mutableFloatStateOf(pagerState.currentPage.toFloat()) }
     var hasPendingDragSnap by remember { mutableStateOf(false) }
     var pendingDragSnapTarget by remember { mutableIntStateOf(pagerState.currentPage) }
     var targetDockShiftPx by remember { mutableFloatStateOf(0f) }
@@ -765,36 +765,31 @@ fun LiquidFloatingBottomBar(
     var dockLeftInScreenPx by remember { mutableFloatStateOf(0f) }
     var dockWidthPx by remember { mutableFloatStateOf(0f) }
 
-    val exactPagerPos = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-        .coerceIn(0f, tabs.lastIndex.toFloat())
-    val activeIndicatorPos = if (isHoldingActiveTab) {
-        scrubIndexFloat.coerceIn(0f, tabs.lastIndex.toFloat())
-    } else {
-        exactPagerPos
-    }
-
-    val scrubScale by animateFloatAsState(
-        targetValue = if (isHoldingActiveTab) 1f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.68f),
-        label = "glassDockLensScale"
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressingBar) 1f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.70f),
+        label = "glassDockPressProgress"
     )
-    val dockScale by animateFloatAsState(
-        targetValue = if (isHoldingActiveTab) 1.05f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.66f),
-        label = "glassDockHoldScale"
+    val animatedScrubPos by animateFloatAsState(
+        targetValue = scrubTargetFloat.coerceIn(0f, tabs.lastIndex.toFloat()),
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.84f),
+        label = "glassDockScrubPos"
     )
     val animatedDockShiftX by animateFloatAsState(
-        targetValue = if (isHoldingActiveTab) targetDockShiftPx else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f),
+        targetValue = if (isPressingBar) targetDockShiftPx else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.74f),
         label = "glassDockHoldShiftX"
     )
 
+    val isInteractiveLensActive = isRenderEffectSupported() && pressProgress > 0.005f
+    val settledPage by remember(pagerState) {
+        derivedStateOf { pagerState.currentPage.coerceIn(0, tabs.lastIndex) }
+    }
+
     // Single sequential owner of BOTH active-tab drag scrolling AND post-release snap animation.
-    // Because Compose cancels the active branch before entering the release branch, `scrollToPage`
-    // and `animateScrollToPage` can NEVER race or leave the pager stranded halfway between pages.
-    LaunchedEffect(isHoldingActiveTab, pagerState, tabs.size) {
-        if (isHoldingActiveTab) {
-            snapshotFlow { scrubIndexFloat.coerceIn(0f, tabs.lastIndex.toFloat()) }
+    LaunchedEffect(isPressingBar, pagerState, tabs.size) {
+        if (isPressingBar) {
+            snapshotFlow { animatedScrubPos.coerceIn(0f, tabs.lastIndex.toFloat()) }
                 .collect { pos ->
                     val page = pos.roundToInt().coerceIn(0, tabs.lastIndex)
                     val offsetFrac = (pos - page).coerceIn(-0.5f, 0.5f)
@@ -816,10 +811,9 @@ fun LiquidFloatingBottomBar(
         }
     }
 
-    // Secondary safety net: whenever no drag or scroll is in progress, guarantee the pager never
-    // rests at a fractional mid-page offset — always smoothly animate to whichever page is closest.
-    LaunchedEffect(pagerState.isScrollInProgress, isHoldingActiveTab, tabs.size) {
-        if (!isHoldingActiveTab && !pagerState.isScrollInProgress && abs(pagerState.currentPageOffsetFraction) > 0.001f) {
+    // Secondary safety net: never leave the pager resting halfway between pages
+    LaunchedEffect(pagerState.isScrollInProgress, isPressingBar, tabs.size) {
+        if (!isPressingBar && !pagerState.isScrollInProgress && abs(pagerState.currentPageOffsetFraction) > 0.001f) {
             val nearest = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                 .coerceIn(0f, tabs.lastIndex.toFloat())
                 .roundToInt()
@@ -835,59 +829,6 @@ fun LiquidFloatingBottomBar(
         }
     }
 
-    // Continuously keep the active lens centered inside the scrollable dock in 1:1 sync with pager
-    LaunchedEffect(pagerState, isHoldingActiveTab, tabs.size, itemWidthPx, dockWidthPx) {
-        if (isHoldingActiveTab) return@LaunchedEffect
-        snapshotFlow {
-            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                .coerceIn(0f, tabs.lastIndex.toFloat())
-        }.collect { pos ->
-            val maxScroll = scrollState.maxValue
-            if (maxScroll > 0 && dockWidthPx > 0f) {
-                val centerX = pos * itemWidthPx + itemWidthPx / 2f
-                val viewportW = (dockWidthPx - dockPadPx * 2f).coerceAtLeast(1f)
-                val targetScroll = (centerX - viewportW / 2f).roundToInt().coerceIn(0, maxScroll)
-                if (abs(targetScroll - scrollState.value) > 1) {
-                    scrollState.scrollTo(targetScroll)
-                }
-            }
-        }
-    }
-
-    // Gentle edge auto-scroll when scrubbing the active tab near the left/right edges of the dock
-    LaunchedEffect(isHoldingActiveTab, tabs.size) {
-        if (!isHoldingActiveTab) return@LaunchedEffect
-        val edgeZonePx = with(density) { 48.dp.toPx() }
-        val maxSpeedPxPerFrame = with(density) { 9.dp.toPx() }
-        while (isHoldingActiveTab) {
-            delay(16L)
-            val width = dockWidthPx
-            if (width > 0f && scrollState.maxValue > 0) {
-                val x = lastPointerLocalX
-                val delta = when {
-                    x < edgeZonePx -> {
-                        val factor = ((edgeZonePx - x) / edgeZonePx).coerceIn(0f, 1.5f)
-                        -(maxSpeedPxPerFrame * factor)
-                    }
-                    x > width - edgeZonePx -> {
-                        val factor = ((x - (width - edgeZonePx)) / edgeZonePx).coerceIn(0f, 1.5f)
-                        maxSpeedPxPerFrame * factor
-                    }
-                    else -> 0f
-                }
-                if (delta != 0f) {
-                    val nextScroll = (scrollState.value + delta).roundToInt().coerceIn(0, scrollState.maxValue)
-                    if (nextScroll != scrollState.value) {
-                        scrollState.scrollTo(nextScroll)
-                        val contentX = (x - dockPadPx) + nextScroll
-                        scrubIndexFloat = (contentX / itemWidthPx - 0.5f)
-                            .coerceIn(0f, tabs.lastIndex.toFloat())
-                    }
-                }
-            }
-        }
-    }
-
     val dockContentBackdrop = rememberLayerBackdrop()
     val primaryColor = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -900,7 +841,30 @@ fun LiquidFloatingBottomBar(
             .padding(bottom = navPadding.calculateBottomPadding() + 14.dp)
     ) {
         val screenWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-        val maxDockWidthDp = (maxWidth - 28.dp).coerceAtMost(660.dp).coerceAtLeast(120.dp)
+        val maxDockWidthDp = (maxWidth - 28.dp).coerceAtMost(520.dp).coerceAtLeast(120.dp)
+        // Fit all 5 tabs cleanly inside the capsule without requiring horizontal scroll on phones
+        val itemWidthDp = ((maxDockWidthDp - dockPaddingHorizontal * 2) / tabs.size)
+            .coerceIn(62.dp, 92.dp)
+        val itemWidthPx = with(density) { itemWidthDp.toPx() }
+
+        // Keep active tab centered if a narrow screen still overflows horizontally
+        LaunchedEffect(pagerState, isPressingBar, tabs.size, itemWidthPx, dockWidthPx) {
+            if (isPressingBar) return@LaunchedEffect
+            snapshotFlow {
+                (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    .coerceIn(0f, tabs.lastIndex.toFloat())
+            }.collect { pos ->
+                val maxScroll = scrollState.maxValue
+                if (maxScroll > 0 && dockWidthPx > 0f) {
+                    val centerX = pos * itemWidthPx + itemWidthPx / 2f
+                    val viewportW = (dockWidthPx - dockPadPx * 2f).coerceAtLeast(1f)
+                    val targetScroll = (centerX - viewportW / 2f).roundToInt().coerceIn(0, maxScroll)
+                    if (abs(targetScroll - scrollState.value) > 1) {
+                        scrollState.scrollTo(targetScroll)
+                    }
+                }
+            }
+        }
 
         // Untransformed hit wrapper so pointer X stays 100% free of transform feedback loops
         Box(
@@ -911,26 +875,24 @@ fun LiquidFloatingBottomBar(
                     dockLeftInScreenPx = coords.positionInParent().x
                     dockWidthPx = coords.size.width.toFloat()
                 }
-                .pointerInput(tabs.size, itemWidthPx, dockPadPx, screenWidthPx, maxShiftPx) {
+                .pointerInput(tabs.size, itemWidthPx, dockPadPx, screenWidthPx, maxShiftPx, dragSlopPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(
                             requireUnconsumed = false,
                             pass = PointerEventPass.Initial
                         )
+                        val downX = down.position.x
                         val livePagerPos = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                             .coerceIn(0f, tabs.lastIndex.toFloat())
-                        val activeLeftPx = dockPadPx + (livePagerPos * itemWidthPx) - scrollState.value
-                        val activeRightPx = activeLeftPx + itemWidthPx
-
-                        if (down.position.x !in activeLeftPx..activeRightPx) {
-                            // Touch started on an inactive tab: let normal tap & horizontal scroll run
-                            return@awaitEachGesture
-                        }
+                        val downContentX = (downX - dockPadPx) + scrollState.value
+                        val tappedIndex = (downContentX / itemWidthPx).toInt().coerceIn(0, tabs.lastIndex)
+                        val touchedActive = abs(tappedIndex - livePagerPos) < 0.55f
 
                         down.consume()
-                        isHoldingActiveTab = true
-                        lastPointerLocalX = down.position.x
-                        scrubIndexFloat = livePagerPos
+                        isPressingBar = true
+                        lastPointerLocalX = downX
+                        scrubTargetFloat = if (touchedActive) livePagerPos else tappedIndex.toFloat()
+                        var dragging = touchedActive
 
                         fun computeDockShiftFromLocalX(localX: Float): Float {
                             val fingerScreenX = dockLeftInScreenPx + localX
@@ -939,7 +901,7 @@ fun LiquidFloatingBottomBar(
                             return normalized * maxShiftPx
                         }
 
-                        targetDockShiftPx = computeDockShiftFromLocalX(down.position.x)
+                        targetDockShiftPx = computeDockShiftFromLocalX(downX)
 
                         val pointerId = down.id
                         try {
@@ -955,31 +917,37 @@ fun LiquidFloatingBottomBar(
                                 lastPointerLocalX = localX
                                 targetDockShiftPx = computeDockShiftFromLocalX(localX)
 
-                                val contentX = (localX - dockPadPx) + scrollState.value
-                                scrubIndexFloat = (contentX / itemWidthPx - 0.5f)
-                                    .coerceIn(0f, tabs.lastIndex.toFloat())
+                                if (!dragging && abs(localX - downX) >= dragSlopPx) {
+                                    dragging = true
+                                }
+                                if (dragging) {
+                                    val contentX = (localX - dockPadPx) + scrollState.value
+                                    scrubTargetFloat = (contentX / itemWidthPx - 0.5f)
+                                        .coerceIn(0f, tabs.lastIndex.toFloat())
+                                }
                             }
                         } finally {
-                            pendingDragSnapTarget = scrubIndexFloat.roundToInt().coerceIn(0, tabs.lastIndex)
+                            pendingDragSnapTarget = scrubTargetFloat.roundToInt().coerceIn(0, tabs.lastIndex)
                             hasPendingDragSnap = true
-                            isHoldingActiveTab = false
+                            isPressingBar = false
                             targetDockShiftPx = 0f
                         }
                     }
                 }
         ) {
-            // Outer floating Liquid Glass capsule dock (scales +5% and shifts dynamically on active-tab hold)
+            // Outer floating Liquid Glass capsule dock (subtle swell ONLY while pressed)
             Box(
                 modifier = Modifier
                     .height(dockHeight)
                     .graphicsLayer {
-                        scaleX = dockScale
-                        scaleY = dockScale
+                        val swell = lerp(1f, 1.035f, pressProgress)
+                        scaleX = swell
+                        scaleY = swell
                         translationX = animatedDockShiftX
                     }
                     .liquidGlassSurface(
                         backdrop = backdrop,
-                        shape = RoundedCornerShape(40.dp),
+                        shape = RoundedCornerShape(38.dp),
                         level = GlassElevationLevel.CHROME,
                         enableLens = true,
                         enableShadow = true
@@ -989,77 +957,42 @@ fun LiquidFloatingBottomBar(
                 Box(
                     modifier = Modifier.horizontalScroll(scrollState)
                 ) {
-                    // Sliding Liquid Glass active lens bubble: single-pass lens over dockContentBackdrop
-                    // (no redundant second full-screen blur!)
-                    val pillShape = RoundedCornerShape(34.dp)
-                    val lensMod = Modifier
+                    val pillShape = RoundedCornerShape(32.dp)
+                    val basePillMod = Modifier
                         .graphicsLayer {
-                            translationX = activeIndicatorPos * itemWidthPx
-                            scaleX = lerp(1f, 1.12f, scrubScale)
-                            scaleY = lerp(1f, 1.09f, scrubScale)
+                            val pos = if (isPressingBar) {
+                                animatedScrubPos
+                            } else {
+                                (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                                    .coerceIn(0f, tabs.lastIndex.toFloat())
+                            }
+                            translationX = pos * itemWidthPx
+                            scaleX = lerp(1f, 1.18f, pressProgress)
+                            scaleY = lerp(1f, 1.14f, pressProgress)
                         }
                         .size(width = itemWidthDp, height = dockHeight - (dockPaddingVertical * 2))
-                        .let { base ->
-                            if (isRenderEffectSupported()) {
-                                base.drawBackdrop(
-                                    backdrop = dockContentBackdrop,
-                                    shape = { pillShape },
-                                    effects = {
-                                        val t = tokensState.value
-                                        val refH = lerp(11f, 18f, scrubScale).dp.toPx()
-                                        val refA = lerp(20f, 38f, scrubScale).dp.toPx()
-                                        lens(
-                                            refractionHeight = refH,
-                                            refractionAmount = refA,
-                                            depthEffect = true,
-                                            chromaticAberration = t.chromaticAberration
-                                        )
-                                    },
-                                    highlight = {
-                                        val t = tokensState.value
-                                        Highlight(
-                                            width = 1.dp,
-                                            alpha = (t.highlightAlpha * 1.1f).coerceIn(0.42f, 1f)
-                                        )
-                                    },
-                                    shadow = null,
-                                    onDrawSurface = {
-                                        val t = tokensState.value
-                                        drawRect(
-                                            lerpColor(
-                                                primaryColor.copy(alpha = 0.24f),
-                                                Color.White.copy(alpha = 0.16f),
-                                                scrubScale
-                                            ).copy(alpha = lerp(0.24f, 0.16f, scrubScale) + t.highlightAlpha * 0.0001f)
-                                        )
-                                    }
-                                )
-                            } else {
-                                base
-                                    .clip(pillShape)
-                                    .background(primaryColor.copy(alpha = 0.28f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.30f), pillShape)
-                            }
-                        }
 
-                    Box(modifier = lensMod)
+                    // 1. Clean flat translucent resting pill BEHIND tab items (ZERO AGSL / FBO overhead at rest!)
+                    if (pressProgress < 0.995f) {
+                        Box(
+                            modifier = basePillMod
+                                .clip(pillShape)
+                                .background(primaryColor.copy(alpha = 0.24f * (1f - pressProgress)))
+                        )
+                    }
 
-                    // Tab icons + compact labels recorded into dockContentBackdrop with smooth 1:1 color sync
+                    // 2. Tab icons + labels: only recorded into dockContentBackdrop while interactive lens is active
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxHeight()
-                            .layerBackdrop(dockContentBackdrop)
+                            .then(if (isInteractiveLensActive) Modifier.layerBackdrop(dockContentBackdrop) else Modifier)
                     ) {
                         tabs.forEachIndexed { index, tab ->
-                            val activeWeight = (1f - abs(activeIndicatorPos - index)).coerceIn(0f, 1f)
+                            val isSelected = index == settledPage
                             val itemInteraction = remember { MutableInteractionSource() }
                             val isFocused by itemInteraction.collectIsFocusedAsState()
-                            val contentColor = lerpColor(
-                                onSurfaceVariant.copy(alpha = 0.85f),
-                                onSurface,
-                                activeWeight
-                            )
+                            val contentColor = if (isSelected) onSurface else onSurfaceVariant.copy(alpha = 0.85f)
 
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1077,20 +1010,20 @@ fun LiquidFloatingBottomBar(
                                         interactionSource = itemInteraction,
                                         indication = null
                                     ) { currentOnTabSelected(index) }
-                                    .padding(horizontal = 4.dp)
+                                    .padding(horizontal = 3.dp)
                             ) {
                                 Icon(
                                     painter = painterResource(id = tab.iconRes),
                                     contentDescription = tab.shortLabel,
                                     tint = contentColor,
-                                    modifier = Modifier.size(25.dp)
+                                    modifier = Modifier.size(24.dp)
                                 )
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(
                                     text = tab.shortLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 12.5.sp,
-                                        fontWeight = if (activeWeight >= 0.5f) FontWeight.Bold else FontWeight.Medium
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                     ),
                                     color = contentColor,
                                     maxLines = 1,
@@ -1098,6 +1031,42 @@ fun LiquidFloatingBottomBar(
                                 )
                             }
                         }
+                    }
+
+                    // 3. Interactive refractive Liquid Glass droplet ON TOP of tab items (ONLY while pressed/dragging)
+                    if (isInteractiveLensActive) {
+                        Box(
+                            modifier = basePillMod.drawBackdrop(
+                                backdrop = dockContentBackdrop,
+                                shape = { pillShape },
+                                effects = {
+                                    val t = tokensState.value
+                                    lens(
+                                        refractionHeight = lerp(0f, 14f, pressProgress).dp.toPx(),
+                                        refractionAmount = lerp(0f, 28f, pressProgress).dp.toPx(),
+                                        depthEffect = true,
+                                        chromaticAberration = t.chromaticAberration
+                                    )
+                                },
+                                highlight = {
+                                    val t = tokensState.value
+                                    Highlight(
+                                        width = 1.dp,
+                                        alpha = (t.highlightAlpha * pressProgress * 1.15f).coerceIn(0f, 1f)
+                                    )
+                                },
+                                shadow = null,
+                                innerShadow = {
+                                    InnerShadow(
+                                        radius = (4f * pressProgress).dp,
+                                        alpha = 0.22f * pressProgress
+                                    )
+                                },
+                                onDrawSurface = {
+                                    drawRect(Color.White.copy(alpha = 0.12f * pressProgress))
+                                }
+                            )
+                        )
                     }
                 }
             }

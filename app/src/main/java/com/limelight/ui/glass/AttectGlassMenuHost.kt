@@ -339,7 +339,7 @@ private fun AttectGlassMenuScreen(
         entered = true
     }
 
-    val row1 = remember(quickState.touchscreenModeEnabled) {
+    val row1 = remember(quickState.touchscreenModeEnabled, quickState.remoteDesktopMouseEnabled) {
         listOf(
             AttectGlassButtonSpec(AttectR.string.virtual_key_esc, actionId = GameAttectActivity.ACTION_ESC, weight = 0.85f, tone = AttectChipTone.PRIMARY),
             AttectGlassButtonSpec(AttectR.string.virtual_key_win, actionId = GameAttectActivity.ACTION_WIN, weight = 0.85f, tone = AttectChipTone.PRIMARY),
@@ -349,10 +349,15 @@ private fun AttectGlassMenuScreen(
             AttectGlassButtonSpec(
                 labelRes = AttectR.string.input_touchscreen_mode,
                 actionId = GameAttectActivity.ACTION_TOUCHSCREEN_MODE,
-                weight = 1.45f,
+                weight = 1.35f,
                 tone = if (quickState.touchscreenModeEnabled) AttectChipTone.PRIMARY else AttectChipTone.STANDARD
             ),
-            AttectGlassButtonSpec(AttectR.string.toggle_soft_keyboard, actionId = GameAttectActivity.ACTION_TOGGLE_KEYBOARD, weight = 1.45f, tone = AttectChipTone.PRIMARY)
+            AttectGlassButtonSpec(
+                labelRes = AttectR.string.quick_remote_mouse,
+                actionId = GameAttectActivity.ACTION_TOGGLE_REMOTE_MOUSE,
+                weight = 1.65f,
+                tone = if (quickState.remoteDesktopMouseEnabled) AttectChipTone.PRIMARY else AttectChipTone.STANDARD
+            )
         )
     }
     val row2 = remember {
@@ -371,7 +376,7 @@ private fun AttectGlassMenuScreen(
     val audioLabelBase = stringResource(id = AttectR.string.quick_audio_output)
     val layoutLabelBase = stringResource(id = AttectR.string.quick_keyboard_layout)
     val upscalerLabelBase = stringResource(id = AttectR.string.quick_video_upscaler)
-    val row3 = remember(quickState, audioLabelBase, layoutLabelBase, upscalerLabelBase) {
+    val row3 = remember(quickState, audioLabelBase, layoutLabelBase) {
         val audioLabel = if (quickState.audioOutputShortLabel.isNotEmpty()) {
             "$audioLabelBase: ${quickState.audioOutputShortLabel}"
         } else {
@@ -382,21 +387,14 @@ private fun AttectGlassMenuScreen(
         } else {
             layoutLabelBase
         }
-        val upscalerLabel = if (quickState.upscalerShortLabel.isNotEmpty()) {
-            "$upscalerLabelBase: ${quickState.upscalerShortLabel}"
-        } else {
-            upscalerLabelBase
-        }
-        val videoFxActive = quickState.upscalerValue != "none" ||
-            quickState.debandingEnabled || quickState.fakeHdrEnabled
         listOf(
-            AttectGlassButtonSpec(AttectR.string.virtual_key_desktop, actionId = GameAttectActivity.ACTION_SHOW_DESKTOP, weight = 0.95f),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_task_view, actionId = GameAttectActivity.ACTION_TASK_VIEW, weight = 0.95f),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_desktop, actionId = GameAttectActivity.ACTION_SHOW_DESKTOP, weight = 1.0f),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_task_view, actionId = GameAttectActivity.ACTION_TASK_VIEW, weight = 1.0f),
             AttectGlassButtonSpec(
                 labelRes = AttectR.string.quick_audio_output,
                 labelOverride = audioLabel,
                 actionId = GameAttectActivity.ACTION_AUDIO_OUTPUT,
-                weight = 1.2f,
+                weight = 1.25f,
                 tone = AttectChipTone.PRIMARY
             ),
             AttectGlassButtonSpec(
@@ -406,33 +404,40 @@ private fun AttectGlassMenuScreen(
                 tone = if (quickState.smartKeyboardEnabled) AttectChipTone.PRIMARY else AttectChipTone.STANDARD
             ),
             AttectGlassButtonSpec(
-                labelRes = AttectR.string.quick_remote_mouse,
-                actionId = GameAttectActivity.ACTION_TOGGLE_REMOTE_MOUSE,
-                weight = 1.15f,
-                tone = if (quickState.remoteDesktopMouseEnabled) AttectChipTone.PRIMARY else AttectChipTone.STANDARD
-            ),
-            AttectGlassButtonSpec(
                 labelRes = AttectR.string.quick_keyboard_layout,
                 labelOverride = layoutLabel,
                 actionId = GameAttectActivity.ACTION_KEYBOARD_LAYOUT,
-                weight = 1.2f,
+                weight = 1.25f,
                 tone = AttectChipTone.PRIMARY
             ),
+            AttectGlassButtonSpec(
+                labelRes = AttectR.string.toggle_soft_keyboard,
+                actionId = GameAttectActivity.ACTION_TOGGLE_KEYBOARD,
+                weight = 1.25f,
+                tone = AttectChipTone.PRIMARY
+            )
+        )
+    }
+    val row4 = remember(quickState.upscalerValue, quickState.upscalerShortLabel, quickState.debandingEnabled, quickState.fakeHdrEnabled, upscalerLabelBase) {
+        val upscalerLabel = if (quickState.upscalerShortLabel.isNotEmpty()) {
+            "$upscalerLabelBase: ${quickState.upscalerShortLabel}"
+        } else {
+            upscalerLabelBase
+        }
+        val videoFxActive = quickState.upscalerValue != "none" ||
+            quickState.debandingEnabled || quickState.fakeHdrEnabled
+        listOf(
+            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_overflow, actionId = GameAttectActivity.ACTION_NVIDIA_OVERFLOW, tone = AttectChipTone.NVIDIA),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_screenshot, actionId = GameAttectActivity.ACTION_NVIDIA_SCREENSHOT),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_photo_mode, actionId = GameAttectActivity.ACTION_NVIDIA_PHOTO_MODE),
+            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_game_filter, actionId = GameAttectActivity.ACTION_NVIDIA_GAME_FILTER),
             AttectGlassButtonSpec(
                 labelRes = AttectR.string.quick_video_upscaler,
                 labelOverride = upscalerLabel,
                 actionId = GameAttectActivity.ACTION_VIDEO_UPSCALER,
                 weight = 1.25f,
                 tone = if (videoFxActive) AttectChipTone.PRIMARY else AttectChipTone.STANDARD
-            )
-        )
-    }
-    val row4 = remember {
-        listOf(
-            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_overflow, actionId = GameAttectActivity.ACTION_NVIDIA_OVERFLOW, tone = AttectChipTone.NVIDIA),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_screenshot, actionId = GameAttectActivity.ACTION_NVIDIA_SCREENSHOT),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_photo_mode, actionId = GameAttectActivity.ACTION_NVIDIA_PHOTO_MODE),
-            AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_game_filter, actionId = GameAttectActivity.ACTION_NVIDIA_GAME_FILTER),
+            ),
             AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_instantly_relay, actionId = GameAttectActivity.ACTION_NVIDIA_INSTANT_REPLAY),
             AttectGlassButtonSpec(AttectR.string.virtual_key_nvidia_record, actionId = GameAttectActivity.ACTION_NVIDIA_RECORD)
         )

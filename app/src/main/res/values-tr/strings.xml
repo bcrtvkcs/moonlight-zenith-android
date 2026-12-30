@@ -430,6 +430,7 @@
     <string name="summary_video_upscaler">Yerel Android Vulkan 1.1 FP16 uzamsal ölçekleme ve keskinleştirme (Android 10+, SDR; Kapalı iken sıfır kopyalı doğrudan çıkış korunur)</string>
     <string name="summary_video_upscaler_hdr_bypass">HDR etkin: HDR10 yayınları 10-bit PQ görüntüyü korumak için 8-bit Vulkan ölçekleyiciyi otomatik olarak atlar</string>
     <string name="summary_audio_backend_audiofx_fallback">AudioFX etkin: Sistem ekolayzeri için Otomatik mod AudioTrack kullanır (Oboe için Yerel Oboe seçin)</string>
+    <string name="summary_audiofx_disabled_with_oboe">Android AudioTrack ses motoru gerektirir (Google Oboe seçiliyken devre dışıdır)</string>
     <string name="video_upscaler_none">Kapalı (Doğrudan Sıfır Kopya)</string>
     <string name="video_upscaler_sgsr">Snapdragon GSR 1.0 (Hızlı)</string>
     <string name="video_upscaler_sgsr_hq">Snapdragon GSR 1.0 HQ</string>

@@ -61,7 +61,7 @@ public class SwitchableAudioRendererTest {
     public void testBackendSelectorMatrix() {
         assertEquals(AudioBackendSelector.Backend.OBOE,
                 AudioBackendSelector.selectPreferredBackend(PreferenceConfiguration.AUDIO_BACKEND_AUTO, false, true));
-        assertEquals(AudioBackendSelector.Backend.AUDIOTRACK,
+        assertEquals(AudioBackendSelector.Backend.OBOE,
                 AudioBackendSelector.selectPreferredBackend(PreferenceConfiguration.AUDIO_BACKEND_AUTO, true, true));
         assertEquals(AudioBackendSelector.Backend.AUDIOTRACK,
                 AudioBackendSelector.selectPreferredBackend(PreferenceConfiguration.AUDIO_BACKEND_AUTO, false, false));

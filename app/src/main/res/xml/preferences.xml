@@ -137,7 +137,7 @@
             android:summary="@string/summary_audio_backend"
             android:entries="@array/audio_backend_names"
             android:entryValues="@array/audio_backend_values"
-            android:defaultValue="auto" />
+            android:defaultValue="oboe" />
         <com.limelight.preferences.M3SwitchPreference
             android:key="checkbox_enable_audiofx"
             android:title="@string/title_checkbox_enable_audiofx"

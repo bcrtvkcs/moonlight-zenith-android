@@ -52,8 +52,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -152,6 +154,67 @@ object StreamSettingsGlassHost {
     }
 }
 
+private enum class SettingsRowKind {
+    SWITCH,
+    VALUE,
+    ACTION,
+    GLASS_STYLE_WITH_PREVIEW,
+    BACKGROUND_PICKER
+}
+
+@Immutable
+private data class SettingsRowSnapshot(
+    val stableId: String,
+    val key: String?,
+    val title: String,
+    val summary: String?,
+    val valueBadge: String?,
+    val enabled: Boolean,
+    val isSwitch: Boolean,
+    val isChecked: Boolean,
+    val kind: SettingsRowKind,
+    val indexInScreen: Int
+)
+
+private fun buildSettingsRowSnapshots(screen: android.preference.PreferenceScreen?): List<SettingsRowSnapshot> {
+    if (screen == null) return emptyList()
+    val count = screen.preferenceCount
+    val result = ArrayList<SettingsRowSnapshot>(count)
+    for (idx in 0 until count) {
+        val pref = screen.getPreference(idx) ?: continue
+        val key = pref.key
+        val isSwitch = pref is CheckBoxPreference
+        val valueBadge = when (pref) {
+            is ListPreference -> pref.entry?.toString()
+            is M3AudioOutputPreference -> pref.displayBadgeText
+            is SeekBarPreference -> pref.formatDisplayValue(pref.progress)
+            else -> null
+        }
+        val kind = when {
+            key == PreferenceConfiguration.LIQUID_GLASS_STYLE_PREF_STRING -> SettingsRowKind.GLASS_STYLE_WITH_PREVIEW
+            key == PreferenceConfiguration.UI_BACKGROUND_PICK_IMAGE_PREF_STRING -> SettingsRowKind.BACKGROUND_PICKER
+            isSwitch -> SettingsRowKind.SWITCH
+            !valueBadge.isNullOrEmpty() -> SettingsRowKind.VALUE
+            else -> SettingsRowKind.ACTION
+        }
+        result.add(
+            SettingsRowSnapshot(
+                stableId = "${key ?: pref.title?.toString() ?: "pref"}_$idx",
+                key = key,
+                title = pref.title?.toString().orEmpty(),
+                summary = pref.summary?.toString(),
+                valueBadge = valueBadge,
+                enabled = pref.isEnabled,
+                isSwitch = isSwitch,
+                isChecked = (pref as? CheckBoxPreference)?.isChecked ?: false,
+                kind = kind,
+                indexInScreen = idx
+            )
+        )
+    }
+    return result
+}
+
 private sealed class SettingsDialogState {
     data class SingleChoice(val pref: ListPreference) : SettingsDialogState()
     data class AudioOutput(val pref: M3AudioOutputPreference) : SettingsDialogState()
@@ -225,12 +288,21 @@ fun StreamSettingsGlassScreen(
 
     var activeDialog by remember { mutableStateOf<SettingsDialogState?>(null) }
 
-    val activeTitle = if (categories.isNotEmpty() && pagerState.currentPage in categories.indices) {
-        categories[pagerState.currentPage].title?.toString().orEmpty()
-    } else {
-        stringResource(R.string.category_basic_settings)
+    val fallbackTitle = stringResource(R.string.category_basic_settings)
+    val activeTitle by remember(categories, fallbackTitle) {
+        derivedStateOf {
+            val page = pagerState.currentPage
+            if (categories.isNotEmpty() && page in categories.indices) {
+                categories[page].title?.toString().orEmpty()
+            } else {
+                fallbackTitle
+            }
+        }
     }
 
+    val tabTitles = remember(categories) {
+        categories.map { it.title?.toString().orEmpty() }
+    }
     val navTabItems = categories.map { cat ->
         resolveSettingsNavTabItem(cat.key, cat.title?.toString().orEmpty())
     }
@@ -273,8 +345,8 @@ fun StreamSettingsGlassScreen(
                 if (!useFloatingBottomBar && categories.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(10.dp))
                     GlassPillTabBar(
-                        tabs = categories.map { it.title?.toString().orEmpty() },
-                        pagerPosition = pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                        tabs = tabTitles,
+                        pagerState = pagerState,
                         onTabSelected = ::animateToTab,
                         backdrop = combinedBackdrop
                     )
@@ -467,16 +539,12 @@ fun StreamSettingsGlassScreen(
 
             HorizontalPager(
                 state = pagerState,
+                beyondViewportPageCount = 1,
                 modifier = Modifier.fillMaxSize()
             ) { pageIndex ->
                 val cat = categories[pageIndex]
-                val prefsList = remember(cat, uiState.revision) {
-                    val screen = cat.screen
-                    if (screen == null) {
-                        emptyList()
-                    } else {
-                        List(screen.preferenceCount) { idx -> screen.getPreference(idx) }.filterNotNull()
-                    }
+                val rows = remember(cat, uiState.revision) {
+                    buildSettingsRowSnapshots(cat.screen)
                 }
 
                 LazyColumn(
@@ -490,24 +558,33 @@ fun StreamSettingsGlassScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(
-                        items = prefsList,
-                        key = { idx, pref -> "${pref.key ?: pref.title?.toString() ?: "pref"}_$idx" }
-                    ) { _, pref ->
-                        if (pref.key == PreferenceConfiguration.LIQUID_GLASS_STYLE_PREF_STRING) {
+                        items = rows,
+                        key = { _, row -> row.stableId },
+                        contentType = { _, row -> row.kind }
+                    ) { _, row ->
+                        val screen = cat.screen
+                        val resolvePref: () -> Preference? = {
+                            if (screen != null && row.indexInScreen < screen.preferenceCount) {
+                                screen.getPreference(row.indexInScreen)
+                            } else {
+                                null
+                            }
+                        }
+                        if (row.kind == SettingsRowKind.GLASS_STYLE_WITH_PREVIEW) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 LiquidGlassLivePreviewCard(bgState = bgState, compact = false)
                                 GlassPreferenceItemRow(
-                                    preference = pref,
-                                    revision = uiState.revision,
+                                    row = row,
                                     backdrop = backgroundBackdrop,
                                     onClick = {
+                                        val pref = resolvePref()
                                         if (pref is ListPreference) {
                                             activeDialog = SettingsDialogState.SingleChoice(pref)
                                         }
                                     }
                                 )
                             }
-                        } else if (pref.key == PreferenceConfiguration.UI_BACKGROUND_PICK_IMAGE_PREF_STRING) {
+                        } else if (row.kind == SettingsRowKind.BACKGROUND_PICKER) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && bgState.isWallpaperActive) {
                                     GlassWallpaperNoticeCard(
@@ -526,10 +603,10 @@ fun StreamSettingsGlassScreen(
                             }
                         } else {
                             GlassPreferenceItemRow(
-                                preference = pref,
-                                revision = uiState.revision,
+                                row = row,
                                 backdrop = backgroundBackdrop,
                                 onClick = {
+                                    val pref = resolvePref() ?: return@GlassPreferenceItemRow
                                     when (pref) {
                                         is CheckBoxPreference -> {
                                             val newChecked = !pref.isChecked
@@ -591,11 +668,7 @@ private fun GlassCustomBackgroundPickerCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlassSurface(
-                backdrop = backdrop,
-                shape = RoundedCornerShape(22.dp),
-                level = GlassElevationLevel.CARD
-            )
+            .settingsGlassCardSurface(cornerRadius = 22.dp)
             .padding(16.dp)
     ) {
         Row(
@@ -662,36 +735,22 @@ private fun GlassCustomBackgroundPickerCard(
 
 @Composable
 private fun GlassPreferenceItemRow(
-    preference: Preference,
-    revision: Int,
+    row: SettingsRowSnapshot,
     backdrop: Backdrop,
     onClick: () -> Unit
 ) {
-    val _rev = revision
-    val enabled = preference.isEnabled
+    val enabled = row.enabled
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-
-    val valueBadgeText = remember(preference, _rev) {
-        when (preference) {
-            is ListPreference -> preference.entry?.toString()
-            is M3AudioOutputPreference -> preference.displayBadgeText
-            is SeekBarPreference -> preference.formatDisplayValue(preference.progress)
-            else -> null
-        }
-    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.42f)
-            .liquidGlassSurface(
-                backdrop = backdrop,
-                shape = RoundedCornerShape(20.dp),
-                level = GlassElevationLevel.CARD,
-                isFocused = isFocused,
-                enableShadow = false
+            .settingsGlassCardSurface(
+                cornerRadius = 20.dp,
+                isFocused = isFocused
             )
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .clickable(
@@ -708,12 +767,12 @@ private fun GlassPreferenceItemRow(
                 .padding(end = 12.dp)
         ) {
             Text(
-                text = preference.title?.toString().orEmpty(),
+                text = row.title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            if (!valueBadgeText.isNullOrEmpty()) {
+            if (!row.valueBadge.isNullOrEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
@@ -723,7 +782,7 @@ private fun GlassPreferenceItemRow(
                         .padding(horizontal = 10.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = valueBadgeText,
+                        text = row.valueBadge,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         maxLines = 1,
@@ -732,20 +791,19 @@ private fun GlassPreferenceItemRow(
                 }
             }
 
-            val summary = preference.summary?.toString()
-            if (!summary.isNullOrEmpty()) {
+            if (!row.summary.isNullOrEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = summary,
+                    text = row.summary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        if (preference is CheckBoxPreference) {
+        if (row.isSwitch) {
             LiquidGlassSwitch(
-                checked = preference.isChecked,
+                checked = row.isChecked,
                 enabled = enabled,
                 backdrop = backdrop,
                 onCheckedChange = { onClick() }

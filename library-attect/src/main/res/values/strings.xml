@@ -19,7 +19,7 @@
     <string name="virtual_key_task_view">Task View</string>
     <string name="quick_audio_output">Audio Output</string>
     <string name="quick_smart_keyboard">Smart Keyboard</string>
-    <string name="quick_remote_mouse">Remote Mouse</string>
+    <string name="quick_remote_mouse">Remote Desktop Mouse</string>
     <string name="quick_keyboard_layout">Keyboard Layout</string>
     <string name="quick_video_upscaler">Upscaler</string>
     <string name="virtual_mouse_middle_key">Middle Mouse</string>

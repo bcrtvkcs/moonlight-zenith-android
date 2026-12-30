@@ -151,7 +151,7 @@
                         android:id="@+id/touchScreenModeMenu"
                         android:layout_width="0dp"
                         android:layout_height="@dimen/game_overflow_menu_height"
-                        android:layout_weight="1.8"
+                        android:layout_weight="1.5"
                         android:layout_margin="3dp"
                         android:background="@drawable/m3_overflow_chip_bg"
                         android:clickable="true"
@@ -162,29 +162,37 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_centerInParent="true"
+                            android:paddingStart="4dp"
+                            android:paddingEnd="4dp"
                             android:text="@string/input_touchscreen_mode"
                             android:textSize="12sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
                             android:textColor="?attr/colorOnSurface" />
                     </RelativeLayout>
 
                     <RelativeLayout
-                        android:id="@+id/toggleSoftKeyboardMenu"
+                        android:id="@+id/quickRemoteMouseMenu"
                         android:layout_width="0dp"
                         android:layout_height="@dimen/game_overflow_menu_height"
-                        android:layout_weight="1.8"
+                        android:layout_weight="2.1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_primary_chip_bg"
+                        android:background="@drawable/m3_overflow_chip_bg"
                         android:clickable="true"
                         android:focusable="true">
 
                         <TextView
+                            android:id="@+id/quickRemoteMouseText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_centerInParent="true"
-                            android:text="@string/toggle_soft_keyboard"
-                            android:textStyle="bold"
-                            android:textSize="12sp"
-                            android:textColor="?attr/colorOnSecondaryContainer" />
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="@string/quick_remote_mouse"
+                            android:textSize="11sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:textColor="?attr/colorOnSurface" />
                     </RelativeLayout>
                 </LinearLayout>
 
@@ -449,34 +457,10 @@
                     </RelativeLayout>
 
                     <RelativeLayout
-                        android:id="@+id/quickRemoteMouseMenu"
-                        android:layout_width="0dp"
-                        android:layout_height="@dimen/game_overflow_menu_height"
-                        android:layout_weight="1.2"
-                        android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg"
-                        android:clickable="true"
-                        android:focusable="true">
-
-                        <TextView
-                            android:id="@+id/quickRemoteMouseText"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_centerInParent="true"
-                            android:paddingStart="6dp"
-                            android:paddingEnd="6dp"
-                            android:text="@string/quick_remote_mouse"
-                            android:textSize="11sp"
-                            android:maxLines="1"
-                            android:ellipsize="end"
-                            android:textColor="?attr/colorOnSurface" />
-                    </RelativeLayout>
-
-                    <RelativeLayout
                         android:id="@+id/quickKeyboardLayoutMenu"
                         android:layout_width="0dp"
                         android:layout_height="@dimen/game_overflow_menu_height"
-                        android:layout_weight="1.2"
+                        android:layout_weight="1.25"
                         android:layout_margin="3dp"
                         android:background="@drawable/m3_overflow_primary_chip_bg"
                         android:clickable="true"
@@ -498,27 +482,27 @@
                     </RelativeLayout>
 
                     <RelativeLayout
-                        android:id="@+id/quickVideoUpscalerMenu"
+                        android:id="@+id/toggleSoftKeyboardMenu"
                         android:layout_width="0dp"
                         android:layout_height="@dimen/game_overflow_menu_height"
-                        android:layout_weight="1.2"
+                        android:layout_weight="1.25"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:background="@drawable/m3_overflow_primary_chip_bg"
                         android:clickable="true"
                         android:focusable="true">
 
                         <TextView
-                            android:id="@+id/quickVideoUpscalerText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_centerInParent="true"
                             android:paddingStart="6dp"
                             android:paddingEnd="6dp"
-                            android:text="@string/quick_video_upscaler"
+                            android:text="@string/toggle_soft_keyboard"
+                            android:textStyle="bold"
                             android:textSize="11sp"
                             android:maxLines="1"
                             android:ellipsize="end"
-                            android:textColor="?attr/colorOnSurface" />
+                            android:textColor="?attr/colorOnSecondaryContainer" />
                     </RelativeLayout>
                 </LinearLayout>
 
@@ -600,8 +584,36 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_centerInParent="true"
+                            android:paddingStart="4dp"
+                            android:paddingEnd="4dp"
                             android:text="@string/virtual_key_nvidia_game_filter"
-                            android:textSize="12sp"
+                            android:textSize="11sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:textColor="?attr/colorOnSurface" />
+                    </RelativeLayout>
+
+                    <RelativeLayout
+                        android:id="@+id/quickVideoUpscalerMenu"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/game_overflow_menu_height"
+                        android:layout_weight="1.25"
+                        android:layout_margin="3dp"
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <TextView
+                            android:id="@+id/quickVideoUpscalerText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_centerInParent="true"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="@string/quick_video_upscaler"
+                            android:textSize="11sp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
                             android:textColor="?attr/colorOnSurface" />
                     </RelativeLayout>
 
