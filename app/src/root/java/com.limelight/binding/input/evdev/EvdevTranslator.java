@@ -129,7 +129,7 @@ public class EvdevTranslator {
     };
 
     public static short translateEvdevKeyCode(short evdevKeyCode) {
-        if (evdevKeyCode < EVDEV_KEY_CODES.length) {
+        if (evdevKeyCode >= 0 && evdevKeyCode < EVDEV_KEY_CODES.length) {
             return EVDEV_KEY_CODES[evdevKeyCode];
         }
 

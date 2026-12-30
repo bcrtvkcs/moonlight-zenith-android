@@ -34,7 +34,7 @@ public class LanguagePreference extends M3ListPreference {
                 intent.setData(Uri.parse("package:" + getContext().getPackageName()));
                 getContext().startActivity(intent, null);
                 return true;
-            } catch (ActivityNotFoundException e) {
+            } catch (ActivityNotFoundException | SecurityException e) {
                 // App locale settings should be present on all Android 13 devices,
                 // but if not, fall back to the in-app language chooser.
             }

@@ -24,7 +24,7 @@
     <string name="quick_video_upscaler">Ölçekleyici</string>
     <string name="virtual_mouse_middle_key">Orta Fare</string>
     <string name="virtual_key_nvidia_overflow">Nvidia Menüsü</string>
-    <string name="virtual_key_nvidia_screenshot">Nvidia Görüntüsü</string>
+    <string name="virtual_key_nvidia_screenshot">NVIDIA Ekran Görüntüsü</string>
     <string name="virtual_key_nvidia_photo_mode">Fotoğraf Modu</string>
     <string name="virtual_key_nvidia_game_filter">Oyun Filtresi</string>
     <string name="virtual_key_nvidia_instantly_relay">Anında Tekrar</string>

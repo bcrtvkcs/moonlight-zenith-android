@@ -163,30 +163,35 @@ public class DigitalPad extends VirtualControllerElement {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_MOVE: {
-                direction = 0;
+                int newDirection = 0;
 
                 if (event.getX() < getPercent(getWidth(), 33)) {
-                    direction |= DIGITAL_PAD_DIRECTION_LEFT;
+                    newDirection |= DIGITAL_PAD_DIRECTION_LEFT;
                 }
                 if (event.getX() > getPercent(getWidth(), 66)) {
-                    direction |= DIGITAL_PAD_DIRECTION_RIGHT;
+                    newDirection |= DIGITAL_PAD_DIRECTION_RIGHT;
                 }
                 if (event.getY() > getPercent(getHeight(), 66)) {
-                    direction |= DIGITAL_PAD_DIRECTION_DOWN;
+                    newDirection |= DIGITAL_PAD_DIRECTION_DOWN;
                 }
                 if (event.getY() < getPercent(getHeight(), 33)) {
-                    direction |= DIGITAL_PAD_DIRECTION_UP;
+                    newDirection |= DIGITAL_PAD_DIRECTION_UP;
                 }
-                newDirectionCallback(direction);
-                invalidate();
+                if (newDirection != direction) {
+                    direction = newDirection;
+                    newDirectionCallback(direction);
+                    invalidate();
+                }
 
                 return true;
             }
             case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_UP: {
-                direction = 0;
-                newDirectionCallback(direction);
-                invalidate();
+                if (direction != 0) {
+                    direction = 0;
+                    newDirectionCallback(direction);
+                    invalidate();
+                }
 
                 return true;
             }

@@ -117,7 +117,11 @@ public class DiskAssetLoader {
                         scaledBitmap.originalWidth = imageInfo.getSize().getWidth();
                         scaledBitmap.originalHeight = imageInfo.getSize().getHeight();
 
-                        imageDecoder.setTargetSize(STANDARD_ASSET_WIDTH, STANDARD_ASSET_HEIGHT);
+                        int safeSample = Math.max(1, sampleSize);
+                        imageDecoder.setTargetSize(
+                                Math.max(1, STANDARD_ASSET_WIDTH / safeSample),
+                                Math.max(1, STANDARD_ASSET_HEIGHT / safeSample)
+                        );
                         if (isLowRamDevice) {
                             imageDecoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM);
                         }

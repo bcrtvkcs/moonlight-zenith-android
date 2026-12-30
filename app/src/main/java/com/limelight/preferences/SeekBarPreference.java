@@ -71,8 +71,15 @@ public class SeekBarPreference extends DialogPreference
         currentValue = defaultValue;
     }
 
+    private int roundToStep(int value) {
+        int clamped = Math.max(minValue, Math.min(maxValue, value));
+        int safeStep = Math.max(1, stepSize);
+        int steps = Math.round((float) (clamped - minValue) / safeStep);
+        return Math.max(minValue, Math.min(maxValue, minValue + (steps * safeStep)));
+    }
+
     private String formatValueText(int value) {
-        int roundedValue = ((value + (stepSize - 1)) / stepSize) * stepSize;
+        int roundedValue = roundToStep(value);
         String t;
         if (divisor != 1) {
             float floatValue = roundedValue / (float) divisor;
@@ -137,7 +144,7 @@ public class SeekBarPreference extends DialogPreference
                     return;
                 }
 
-                int roundedValue = ((value + (stepSize - 1))/stepSize)*stepSize;
+                int roundedValue = roundToStep(value);
                 if (roundedValue != value) {
                     seekBar.setProgress(roundedValue);
                     return;
@@ -219,15 +226,10 @@ public class SeekBarPreference extends DialogPreference
     }
 
     public void applyValueFromExternal(int newValue) {
-        int clamped = Math.max(minValue, Math.min(maxValue, newValue));
-        int rounded = ((clamped + (stepSize - 1)) / stepSize) * stepSize;
-        if (rounded > maxValue) {
-            rounded = maxValue;
-        }
-        if (shouldPersist()) {
+        int rounded = roundToStep(newValue);
+        if (shouldPersist() && callChangeListener(rounded)) {
             currentValue = rounded;
             persistInt(rounded);
-            callChangeListener(rounded);
             notifyChanged();
         }
     }
@@ -258,10 +260,10 @@ public class SeekBarPreference extends DialogPreference
                 .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        if (shouldPersist()) {
-                            currentValue = seekBar.getProgress();
-                            persistInt(seekBar.getProgress());
-                            callChangeListener(seekBar.getProgress());
+                        int finalValue = roundToStep(seekBar.getProgress());
+                        if (shouldPersist() && callChangeListener(finalValue)) {
+                            currentValue = finalValue;
+                            persistInt(finalValue);
                             notifyChanged();
                         }
                         d.dismiss();

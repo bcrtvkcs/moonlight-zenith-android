@@ -356,7 +356,7 @@ public class VirtualControllerConfigurationLoader {
             );
         }
 
-        if(config.showGuideButton){
+        if (!config.onlyL3R3 && config.showGuideButton){
             controller.addElement(createDigitalButton(VirtualControllerElement.EID_GDB,
                             ControllerPacket.SPECIAL_BUTTON_FLAG, 0, 1, "GUIDE", -1, controller, context),
                     (screenScale(BACK_X, height) + screenScale(START_X, height) + rightDisplacement) / 2 - screenScale(START_BACK_WIDTH, height) / 2,

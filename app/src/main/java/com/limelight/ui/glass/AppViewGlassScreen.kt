@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,6 +55,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
@@ -153,6 +156,10 @@ fun AppViewGlassScreen(
     val state by controller.uiState.collectAsState()
     val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues()
     val navInsets = WindowInsets.navigationBars.asPaddingValues()
+    val horizontalInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars).asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+    val safeStart = horizontalInsets.calculateStartPadding(layoutDirection)
+    val safeEnd = horizontalInsets.calculateEndPadding(layoutDirection)
 
     LiquidGlassScaffold(
         floatingChrome = { combinedBackdrop ->
@@ -188,8 +195,8 @@ fun AppViewGlassScreen(
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = minCellWidth),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
+                start = safeStart + 16.dp,
+                end = safeEnd + 16.dp,
                 top = topInsets.calculateTopPadding() + 84.dp,
                 bottom = navInsets.calculateBottomPadding() + 24.dp
             ),

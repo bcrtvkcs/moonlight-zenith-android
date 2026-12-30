@@ -132,6 +132,8 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     // Only 2 touches are supported
     private final TouchContext[] touchContextMap = new TouchContext[2];
     private long threeFingerDownTime = 0;
+    private final float[] touchScratchCoords = new float[2];
+    private final float[] touchScratchContactArea = new float[2];
 
     private final MouseSpeedScaler physicalMouseScaler = new MouseSpeedScaler();
     private final MouseSpeedScaler evdevMouseScaler = new MouseSpeedScaler();
@@ -437,6 +439,11 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             notificationOverlayView.setBackgroundResource(R.drawable.m3_glass_perf_overlay_bg);
             performanceOverlayView.setBackgroundResource(R.drawable.m3_glass_perf_overlay_bg);
         }
+        performanceOverlayView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (bottom != oldBottom || top != oldTop) {
+                syncFloatButtonWithPerfOverlay();
+            }
+        });
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this);
 
@@ -538,6 +545,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         if (prefConfig.enablePerfOverlay) {
             performanceOverlayView.setVisibility(View.VISIBLE);
         }
+        syncFloatButtonWithPerfOverlay();
 
         int crashCount = tombstonePrefs.getInt("CrashCount", 0);
         CrashListener decoderCrashListener = new CrashListener() {
@@ -1161,6 +1169,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             if (prefConfig != null && prefConfig.enablePerfOverlay && performanceOverlayView != null) {
                 performanceOverlayView.setVisibility(View.VISIBLE);
             }
+            syncFloatButtonWithPerfOverlay();
 
             if (notificationOverlayView != null) {
                 notificationOverlayView.setVisibility(requestedNotificationOverlayVisibility);
@@ -2970,10 +2979,9 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     }
 
 
-    private float[] getStreamViewRelativeNormalizedXY(View view, MotionEvent event, int pointerIndex) {
+    private void populateStreamViewRelativeNormalizedXY(View view, MotionEvent event, int pointerIndex, float[] outXY) {
         float normalizedX = event.getX(pointerIndex);
         float normalizedY = event.getY(pointerIndex);
-
 
         // For the containing background view, we must subtract the origin
         // of the StreamView to get video-relative coordinates.
@@ -2982,16 +2990,19 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             normalizedY -= streamView.getY();
         }
 
-        normalizedX = Math.max(normalizedX, 0.0f);
-        normalizedY = Math.max(normalizedY, 0.0f);
+        int viewW = streamView.getWidth();
+        int viewH = streamView.getHeight();
+        if (viewW <= 0 || viewH <= 0) {
+            outXY[0] = 0.0f;
+            outXY[1] = 0.0f;
+            return;
+        }
 
-        normalizedX = Math.min(normalizedX, streamView.getWidth());
-        normalizedY = Math.min(normalizedY, streamView.getHeight());
+        normalizedX = Math.max(0.0f, Math.min(normalizedX, viewW)) / viewW;
+        normalizedY = Math.max(0.0f, Math.min(normalizedY, viewH)) / viewH;
 
-        normalizedX /= streamView.getWidth();
-        normalizedY /= streamView.getHeight();
-
-        return new float[]{normalizedX, normalizedY};
+        outXY[0] = normalizedX;
+        outXY[1] = normalizedY;
     }
 
     private static float normalizeValueInRange(float value, InputDevice.MotionRange range) {
@@ -3033,17 +3044,16 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         return MoonBridge.LI_ROT_UNKNOWN;
     }
 
-    private static float[] polarToCartesian(float r, float theta) {
-        return new float[]{(float) (r * Math.cos(theta)), (float) (r * Math.sin(theta))};
-    }
+    private void populateStreamViewNormalizedContactArea(MotionEvent event, int pointerIndex, float[] outArea) {
+        int viewW = streamView.getWidth();
+        int viewH = streamView.getHeight();
+        if (viewW <= 0 || viewH <= 0) {
+            outArea[0] = 0.0f;
+            outArea[1] = 0.0f;
+            return;
+        }
 
-    private static float cartesianToR(float[] point) {
-        return (float) Math.sqrt(Math.pow(point[0], 2) + Math.pow(point[1], 2));
-    }
-
-    private float[] getStreamViewNormalizedContactArea(MotionEvent event, int pointerIndex) {
         float orientation;
-
         // If the orientation is unknown, we'll just assume it's at a 45 degree angle and scale it by
         // X and Y scaling factors evenly.
         if (event.getDevice() == null || event.getDevice().getMotionRange(MotionEvent.AXIS_ORIENTATION, event.getSource()) == null) {
@@ -3069,22 +3079,16 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                 break;
         }
 
-        // The contact area major axis is parallel to the orientation, so we simply convert
-        // polar to cartesian coordinates using the orientation as theta.
-        float[] contactAreaMajorCartesian = polarToCartesian(contactAreaMajor, orientation);
+        double cosTheta = Math.cos(orientation);
+        double sinTheta = Math.sin(orientation);
+        // Major axis along orientation; minor axis perpendicular (+PI/2 => cos=-sin, sin=cos)
+        float majorX = Math.min(Math.abs((float) (contactAreaMajor * cosTheta)), viewW) / viewW;
+        float majorY = Math.min(Math.abs((float) (contactAreaMajor * sinTheta)), viewH) / viewH;
+        float minorX = Math.min(Math.abs((float) (-contactAreaMinor * sinTheta)), viewW) / viewW;
+        float minorY = Math.min(Math.abs((float) (contactAreaMinor * cosTheta)), viewH) / viewH;
 
-        // The contact area minor axis is perpendicular to the contact area major axis (and thus
-        // the orientation), so rotate the orientation angle by 90 degrees.
-        float[] contactAreaMinorCartesian = polarToCartesian(contactAreaMinor, (float) (orientation + (Math.PI / 2)));
-
-        // Normalize the contact area to the stream view size
-        contactAreaMajorCartesian[0] = Math.min(Math.abs(contactAreaMajorCartesian[0]), streamView.getWidth()) / streamView.getWidth();
-        contactAreaMinorCartesian[0] = Math.min(Math.abs(contactAreaMinorCartesian[0]), streamView.getWidth()) / streamView.getWidth();
-        contactAreaMajorCartesian[1] = Math.min(Math.abs(contactAreaMajorCartesian[1]), streamView.getHeight()) / streamView.getHeight();
-        contactAreaMinorCartesian[1] = Math.min(Math.abs(contactAreaMinorCartesian[1]), streamView.getHeight()) / streamView.getHeight();
-
-        // Convert the normalized values back into polar coordinates
-        return new float[]{cartesianToR(contactAreaMajorCartesian), cartesianToR(contactAreaMinorCartesian)};
+        outArea[0] = (float) Math.sqrt((majorX * majorX) + (majorY * majorY));
+        outArea[1] = (float) Math.sqrt((minorX * minorX) + (minorY * minorY));
     }
 
     private boolean sendPenEventForPointer(View view, MotionEvent event, byte eventType, byte toolType, int pointerIndex) {
@@ -3104,12 +3108,12 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
             }
         }
 
-        float[] normalizedCoords = getStreamViewRelativeNormalizedXY(view, event, pointerIndex);
-        float[] normalizedContactArea = getStreamViewNormalizedContactArea(event, pointerIndex);
+        populateStreamViewRelativeNormalizedXY(view, event, pointerIndex, touchScratchCoords);
+        populateStreamViewNormalizedContactArea(event, pointerIndex, touchScratchContactArea);
         return conn.sendPenEvent(eventType, toolType, penButtons,
-                normalizedCoords[0], normalizedCoords[1],
+                touchScratchCoords[0], touchScratchCoords[1],
                 getPressureOrDistance(event, pointerIndex),
-                normalizedContactArea[0], normalizedContactArea[1],
+                touchScratchContactArea[0], touchScratchContactArea[1],
                 getRotationDegrees(event, pointerIndex), tiltDegrees) != MoonBridge.LI_ERR_UNSUPPORTED;
     }
 
@@ -3166,12 +3170,12 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     }
 
     private boolean sendTouchEventForPointer(View view, MotionEvent event, byte eventType, int pointerIndex) {
-        float[] normalizedCoords = getStreamViewRelativeNormalizedXY(view, event, pointerIndex); 
-        float[] normalizedContactArea = getStreamViewNormalizedContactArea(event, pointerIndex);
+        populateStreamViewRelativeNormalizedXY(view, event, pointerIndex, touchScratchCoords);
+        populateStreamViewNormalizedContactArea(event, pointerIndex, touchScratchContactArea);
         return conn.sendTouchEvent(eventType, event.getPointerId(pointerIndex),
-                normalizedCoords[0], normalizedCoords[1],
+                touchScratchCoords[0], touchScratchCoords[1],
                 getPressureOrDistance(event, pointerIndex),
-                normalizedContactArea[0], normalizedContactArea[1],
+                touchScratchContactArea[0], touchScratchContactArea[1],
                 getRotationDegrees(event, pointerIndex)) != MoonBridge.LI_ERR_UNSUPPORTED;
     }
 
@@ -3579,6 +3583,7 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
                         }
                         break;
                     case MotionEvent.ACTION_CANCEL:
+                        threeFingerDownTime = 0;
                         for (TouchContext aTouchContext : touchContextMap) {
                             aTouchContext.cancelTouch();
                             aTouchContext.setPointerCount(0);
@@ -3960,15 +3965,11 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
 
     @Override
     public void rumble(short controllerNumber, short lowFreqMotor, short highFreqMotor) {
-        LimeLog.info(String.format((Locale) null, "Rumble on gamepad %d: %04x %04x", controllerNumber, lowFreqMotor, highFreqMotor));
-
         controllerHandler.handleRumble(controllerNumber, lowFreqMotor, highFreqMotor);
     }
 
     @Override
     public void rumbleTriggers(short controllerNumber, short leftTrigger, short rightTrigger) {
-        LimeLog.info(String.format((Locale) null, "Rumble on gamepad triggers %d: %04x %04x", controllerNumber, leftTrigger, rightTrigger));
-
         controllerHandler.handleRumbleTriggers(controllerNumber, leftTrigger, rightTrigger);
     }
 
@@ -4201,23 +4202,28 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
     }
 
     @Override
-    public void keyboardEvent(boolean buttonDown, short keyCode) {
-        if (buttonDown && streamView != null) {
-            streamView.resetImeTextBuffer();
-        }
-        short keyMap = keyboardTranslator.translate(keyCode, -1);
-        if (keyMap != 0) {
-            // handleSpecialKeys() takes the Android keycode
-            if (handleSpecialKeys(keyCode, buttonDown)) {
+    public void keyboardEvent(final boolean buttonDown, final short keyCode) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || conn == null) {
                 return;
             }
-
-            if (buttonDown) {
-                conn.sendKeyboardInput(keyMap, KeyboardPacket.KEY_DOWN, getModifierState(keyCode), (byte) 0);
-            } else {
-                conn.sendKeyboardInput(keyMap, KeyboardPacket.KEY_UP, getModifierState(keyCode), (byte) 0);
+            if (buttonDown && streamView != null) {
+                streamView.resetImeTextBuffer();
             }
-        }
+            short keyMap = keyboardTranslator.translate(keyCode, -1);
+            if (keyMap != 0) {
+                // handleSpecialKeys() takes the Android keycode and may touch UI
+                if (handleSpecialKeys(keyCode, buttonDown)) {
+                    return;
+                }
+
+                if (buttonDown) {
+                    sendHostKey(keyMap, KeyboardPacket.KEY_DOWN, getModifierState(keyCode), (byte) 0);
+                } else {
+                    sendHostKey(keyMap, KeyboardPacket.KEY_UP, getModifierState(keyCode), (byte) 0);
+                }
+            }
+        });
     }
 
     @Override
@@ -4233,6 +4239,24 @@ public class Game extends GameAttectActivity implements SurfaceHolder.Callback,
         } else if ((visibility & View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) == 0) {
             hideSystemUi(2000);
         }
+    }
+
+    private void syncFloatButtonWithPerfOverlay() {
+        if (performanceOverlayView == null) {
+            return;
+        }
+        boolean visible = performanceOverlayView.getVisibility() == View.VISIBLE;
+        int bottomPx = visible ? performanceOverlayView.getBottom() : 0;
+        if (visible && bottomPx <= 0) {
+            performanceOverlayView.post(() -> {
+                if (performanceOverlayView != null) {
+                    boolean nowVisible = performanceOverlayView.getVisibility() == View.VISIBLE;
+                    updateFloatButtonPerfOverlayAvoidance(nowVisible, nowVisible ? performanceOverlayView.getBottom() : 0);
+                }
+            });
+            return;
+        }
+        updateFloatButtonPerfOverlayAvoidance(visible, bottomPx);
     }
 
     @Override

@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -66,6 +70,10 @@ object AddComputerGlassHost {
 fun AddComputerGlassScreen(callbacks: AddComputerGlassCallbacks) {
     var hostInput by remember { mutableStateOf("") }
     val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val horizontalInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars).asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+    val safeStart = horizontalInsets.calculateStartPadding(layoutDirection)
+    val safeEnd = horizontalInsets.calculateEndPadding(layoutDirection)
 
     LiquidGlassScaffold(
         floatingChrome = { combinedBackdrop ->
@@ -95,8 +103,8 @@ fun AddComputerGlassScreen(callbacks: AddComputerGlassCallbacks) {
                 .imePadding()
                 .padding(
                     top = topInsets.calculateTopPadding() + 92.dp,
-                    start = 20.dp,
-                    end = 20.dp,
+                    start = safeStart + 20.dp,
+                    end = safeEnd + 20.dp,
                     bottom = 24.dp
                 )
         ) {

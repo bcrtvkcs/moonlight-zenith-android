@@ -26,18 +26,24 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
 
     private final File certFile;
     private final File keyFile;
-
-    private X509Certificate cert;
-    private PrivateKey key;
-    private byte[] pemCertBytes;
+    private final String dataPath;
 
     private static final Object globalCryptoLock = new Object();
+    private static String cachedDataPath;
+    private static X509Certificate cachedCert;
+    private static PrivateKey cachedKey;
+    private static byte[] cachedPemCertBytes;
 
     public AndroidCryptoProvider(Context c) {
-        String dataPath = c.getFilesDir().getAbsolutePath();
+        this.dataPath = c.getApplicationContext().getFilesDir().getAbsolutePath();
 
         certFile = new File(dataPath + File.separator + "client.crt");
         keyFile = new File(dataPath + File.separator + "client.key");
+    }
+
+    private boolean isCacheValidLocked() {
+        return cachedCert != null && cachedKey != null && cachedPemCertBytes != null
+                && dataPath.equals(cachedDataPath);
     }
 
     private byte[] loadFileToBytes(File f) {
@@ -69,10 +75,13 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
 
         try {
             CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
-            cert = (X509Certificate) certFactory.generateCertificate(new ByteArrayInputStream(certBytes));
-            pemCertBytes = certBytes;
-            KeyFactory keyFactory = KeyFactory.getInstance(cert.getPublicKey().getAlgorithm());
-            key = keyFactory.generatePrivate(new PKCS8EncodedKeySpec(keyBytes));
+            X509Certificate loadedCert = (X509Certificate) certFactory.generateCertificate(new ByteArrayInputStream(certBytes));
+            KeyFactory keyFactory = KeyFactory.getInstance(loadedCert.getPublicKey().getAlgorithm());
+            PrivateKey loadedKey = keyFactory.generatePrivate(new PKCS8EncodedKeySpec(keyBytes));
+            cachedCert = loadedCert;
+            cachedKey = loadedKey;
+            cachedPemCertBytes = certBytes;
+            cachedDataPath = dataPath;
         } catch (CertificateException e) {
             // May happen if the cert is corrupt
             LimeLog.warning("Corrupted certificate");
@@ -122,28 +131,52 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
 
         try {
             CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
-            cert = (X509Certificate) certFactory.generateCertificate(new ByteArrayInputStream(certBytes));
-            pemCertBytes = certBytes;
-            KeyFactory keyFactory = KeyFactory.getInstance(cert.getPublicKey().getAlgorithm());
-            key = keyFactory.generatePrivate(new PKCS8EncodedKeySpec(keyBytes));
+            X509Certificate generatedCert = (X509Certificate) certFactory.generateCertificate(new ByteArrayInputStream(certBytes));
+            KeyFactory keyFactory = KeyFactory.getInstance(generatedCert.getPublicKey().getAlgorithm());
+            PrivateKey generatedKey = keyFactory.generatePrivate(new PKCS8EncodedKeySpec(keyBytes));
+            cachedCert = generatedCert;
+            cachedKey = generatedKey;
+            cachedPemCertBytes = certBytes;
+            cachedDataPath = dataPath;
         } catch (CertificateException | NoSuchAlgorithmException | InvalidKeySpecException e) {
             throw new RuntimeException(e);
         }
 
         LimeLog.info("Generated a new key pair");
 
-        // Save the resulting pair
+        // Save the resulting pair atomically
         saveCertKeyPair();
 
         return true;
     }
 
+    private static void writeFileAtomically(File target, byte[] data) throws IOException {
+        File tmp = new File(target.getParentFile(), target.getName() + ".tmp");
+        try (final FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(data);
+            out.flush();
+            try {
+                out.getFD().sync();
+            } catch (IOException ignored) {
+            }
+        }
+        if (target.exists() && !target.delete()) {
+            LimeLog.warning("Could not remove existing file before rename: " + target.getName());
+        }
+        if (!tmp.renameTo(target)) {
+            try (final FileOutputStream fallbackOut = new FileOutputStream(target)) {
+                fallbackOut.write(data);
+                fallbackOut.flush();
+            } finally {
+                tmp.delete();
+            }
+        }
+    }
+
     private void saveCertKeyPair() {
-        try (final FileOutputStream certOut = new FileOutputStream(certFile);
-             final FileOutputStream keyOut = new FileOutputStream(keyFile)
-        ) {
-            certOut.write(pemCertBytes);
-            keyOut.write(key.getEncoded());
+        try {
+            writeFileAtomically(certFile, cachedPemCertBytes);
+            writeFileAtomically(keyFile, cachedKey.getEncoded());
 
             LimeLog.info("Saved generated key pair to disk");
         } catch (IOException e) {
@@ -158,14 +191,14 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
         // the certificate and key at a time
         synchronized (globalCryptoLock) {
             // Return a loaded cert if we have one
-            if (cert != null) {
-                return cert;
+            if (isCacheValidLocked()) {
+                return cachedCert;
             }
 
             // No loaded cert yet, let's see if we have one on disk
             if (loadCertKeyPair()) {
                 // Got one
-                return cert;
+                return cachedCert;
             }
 
             // Try to generate a new key pair
@@ -174,9 +207,7 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
                 return null;
             }
 
-            // Load the generated pair
-            loadCertKeyPair();
-            return cert;
+            return cachedCert;
         }
     }
 
@@ -185,14 +216,14 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
         // the certificate and key at a time
         synchronized (globalCryptoLock) {
             // Return a loaded key if we have one
-            if (key != null) {
-                return key;
+            if (isCacheValidLocked()) {
+                return cachedKey;
             }
 
             // No loaded key yet, let's see if we have one on disk
             if (loadCertKeyPair()) {
                 // Got one
-                return key;
+                return cachedKey;
             }
 
             // Try to generate a new key pair
@@ -201,9 +232,7 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
                 return null;
             }
 
-            // Load the generated pair
-            loadCertKeyPair();
-            return key;
+            return cachedKey;
         }
     }
 
@@ -213,7 +242,7 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
             getClientCertificate();
 
             // Return a cached value if we have it
-            return pemCertBytes;
+            return cachedPemCertBytes;
         }
     }
 

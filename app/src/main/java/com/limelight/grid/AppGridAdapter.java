@@ -140,22 +140,27 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         return new java.util.ArrayList<>(itemList);
     }
 
-    private static void sortList(List<AppView.AppObject> list) {
-        Collections.sort(list, new Comparator<AppView.AppObject>() {
-            @Override
-            public int compare(AppView.AppObject lhs, AppView.AppObject rhs) {
-                return lhs.app.getAppName().toLowerCase().compareTo(rhs.app.getAppName().toLowerCase());
-            }
-        });
+    private static final Comparator<AppView.AppObject> APP_NAME_COMPARATOR = new Comparator<AppView.AppObject>() {
+        @Override
+        public int compare(AppView.AppObject lhs, AppView.AppObject rhs) {
+            return lhs.app.getAppName().compareToIgnoreCase(rhs.app.getAppName());
+        }
+    };
+
+    private static void insertSorted(List<AppView.AppObject> list, AppView.AppObject item) {
+        int idx = Collections.binarySearch(list, item, APP_NAME_COMPARATOR);
+        if (idx < 0) {
+            idx = -(idx + 1);
+        }
+        list.add(idx, item);
     }
 
     public void addApp(AppView.AppObject app) {
         // Update hidden state
         app.isHidden = hiddenAppIds.contains(app.app.getAppId());
 
-        // Always add the app to the all apps list
-        allApps.add(app);
-        sortList(allApps);
+        // Always add the app to the all apps list in sorted order (O(log N) lookup, no full re-sort)
+        insertSorted(allApps, app);
 
         // Add the app to the adapter data if it's not hidden
         if (showHiddenApps || !app.isHidden) {
@@ -163,8 +168,7 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
             loader.queueCacheLoad(app.app);
 
             // Add the app to our sorted list
-            itemList.add(app);
-            sortList(itemList);
+            insertSorted(itemList, app);
         }
     }
 

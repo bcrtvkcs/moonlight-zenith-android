@@ -453,6 +453,8 @@
     <string name="summary_async_video_decoder">Use event-driven MediaCodec.Callback instead of polling loops (automatically falls back to sync after a crash)</string>
     <string name="title_video_upscaler">Vulkan video upscaler</string>
     <string name="summary_video_upscaler">Native Android Vulkan 1.1 FP16 spatial upscaling &amp; sharpening (Android 10+, SDR only; Off keeps zero-copy direct output)</string>
+    <string name="summary_video_upscaler_hdr_bypass">HDR is enabled: HDR10 streams automatically bypass the 8-bit Vulkan upscaler to preserve 10-bit PQ output</string>
+    <string name="summary_audio_backend_audiofx_fallback">AudioFX is enabled: Auto routes to AudioTrack so system equalizer/effects stay active (select Native Oboe to force Oboe)</string>
     <string name="video_upscaler_none">Off (Direct Zero-Copy)</string>
     <string name="video_upscaler_sgsr">Snapdragon GSR 1.0 (Fast)</string>
     <string name="video_upscaler_sgsr_hq">Snapdragon GSR 1.0 HQ</string>

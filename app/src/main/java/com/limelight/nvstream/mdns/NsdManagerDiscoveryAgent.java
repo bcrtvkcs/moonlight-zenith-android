@@ -151,6 +151,7 @@ public class NsdManagerDiscoveryAgent extends MdnsDiscoveryAgent {
                     }
 
                     LimeLog.info("NSD: Machine lost: " + nsdServiceInfo.getServiceName());
+                    removeDiscoveredComputerByName(nsdServiceInfo.getServiceName());
 
                     NsdManager.ServiceInfoCallback serviceInfoCallback = serviceCallbacks.remove(nsdServiceInfo.getServiceName());
                     if (serviceInfoCallback != null) {
@@ -210,6 +211,7 @@ public class NsdManagerDiscoveryAgent extends MdnsDiscoveryAgent {
                 }
             }
             serviceCallbacks.clear();
+            clearDiscoveredComputers();
         }
     }
 

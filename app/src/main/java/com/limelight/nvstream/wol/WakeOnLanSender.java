@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
+import java.util.HashSet;
 import java.util.Scanner;
+import java.util.Set;
 
 import com.limelight.LimeLog;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -41,10 +43,14 @@ public class WakeOnLanSender {
 
         // Try the dynamic ports
         for (int port : DYNAMIC_PORTS_TO_TRY) {
+            int targetPort = (port - 47989) + httpPort;
+            if (targetPort <= 0 || targetPort > 65535) {
+                continue;
+            }
             try {
                 DatagramPacket dp = new DatagramPacket(payload, payload.length);
                 dp.setAddress(address);
-                dp.setPort((port - 47989) + httpPort);
+                dp.setPort(targetPort);
                 sock.send(dp);
                 sentWolPacket = true;
             } catch (IOException e) {
@@ -63,7 +69,9 @@ public class WakeOnLanSender {
         IOException lastException = null;
         boolean sentWolPacket = false;
 
+        Set<String> attemptedTargets = new HashSet<>();
         try (final DatagramSocket sock = new DatagramSocket(0)) {
+            InetAddress broadcastAddr = InetAddress.getByName("255.255.255.255");
             // Try all resolved remote and local addresses and broadcast addresses.
             // The broadcast address is required to avoid stale ARP cache entries
             // making the sleeping machine unreachable.
@@ -75,16 +83,23 @@ public class WakeOnLanSender {
                     continue;
                 }
 
-                try {
-                    sendPacketsForAddress(InetAddress.getByName("255.255.255.255"), address.port, sock, payload);
-                    sentWolPacket = true;
-                } catch (IOException e) {
-                    e.printStackTrace();
-                    lastException = e;
+                String broadcastKey = "255.255.255.255:" + address.port;
+                if (attemptedTargets.add(broadcastKey)) {
+                    try {
+                        sendPacketsForAddress(broadcastAddr, address.port, sock, payload);
+                        sentWolPacket = true;
+                    } catch (IOException e) {
+                        e.printStackTrace();
+                        lastException = e;
+                    }
                 }
 
                 try {
                     for (InetAddress resolvedAddress : InetAddress.getAllByName(address.address)) {
+                        String hostKey = resolvedAddress.getHostAddress() + ":" + address.port;
+                        if (!attemptedTargets.add(hostKey)) {
+                            continue;
+                        }
                         try {
                             sendPacketsForAddress(resolvedAddress, address.port, sock, payload);
                             sentWolPacket = true;

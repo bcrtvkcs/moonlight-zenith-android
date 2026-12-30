@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -75,7 +76,7 @@ data class GlassTokens(
 
 private val DefaultGlassTokens = buildGlassTokens(UiBackgroundState(), ZenithDarkColorScheme)
 
-val LocalGlassTokens = staticCompositionLocalOf { DefaultGlassTokens }
+val LocalGlassTokens = compositionLocalOf { DefaultGlassTokens }
 
 /**
  * Snapshot-observable holder for GlassTokens. Reading `.value` inside DrawBackdropNode's

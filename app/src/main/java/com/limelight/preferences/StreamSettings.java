@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.app.Activity;
 import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.widget.Toast;
 import android.os.Vibrator;
@@ -386,6 +387,10 @@ public class StreamSettings extends AppCompatActivity {
     }
 
     public void showCodecDiagnosticsDialog() {
+        if (isGlassUi && glassController != null) {
+            glassController.openCodecDiagnostics();
+            return;
+        }
         float density = getResources().getDisplayMetrics().density;
         int padH = (int) (20 * density + 0.5f);
         int padV = (int) (12 * density + 0.5f);
@@ -627,6 +632,7 @@ public class StreamSettings extends AppCompatActivity {
                 public void onPreferenceMutated(String key) {
                     if (activeFragment != null) {
                         activeFragment.refreshUiBackgroundPreferenceStates();
+                        activeFragment.refreshStreamingPreferenceStates();
                     }
                     UiBackgroundManager.refreshFromPreferences(StreamSettings.this);
                     UiHelper.applyWindowSurfaceColors(StreamSettings.this);
@@ -660,6 +666,12 @@ public class StreamSettings extends AppCompatActivity {
         }
 
         UiHelper.notifyNewRootView(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        UiBackgroundManager.clearXmlBlurRefreshCallback();
     }
 
     @Override
@@ -768,8 +780,14 @@ public class StreamSettings extends AppCompatActivity {
             if (settingsViewPager == null || !isAdded()) {
                 return;
             }
-            if (settingsViewPager.getAdapter() != null) {
-                settingsViewPager.getAdapter().notifyDataSetChanged();
+            if (settingsViewPager.getChildCount() > 0 && settingsViewPager.getChildAt(0) instanceof RecyclerView) {
+                RecyclerView rv = (RecyclerView) settingsViewPager.getChildAt(0);
+                for (int i = 0; i < rv.getChildCount(); i++) {
+                    View child = rv.getChildAt(i);
+                    if (child instanceof ListView) {
+                        configureListView((ListView) child);
+                    }
+                }
             }
         }
 
@@ -791,6 +809,55 @@ public class StreamSettings extends AppCompatActivity {
             list.setAnimationCacheEnabled(false);
             list.setPadding(hPad, tPad, hPad, bPad);
             list.setClipToPadding(false);
+        }
+
+        void refreshStreamingPreferenceStates() {
+            Activity act = getActivity();
+            if (act == null || act.isFinishing() || act.isDestroyed()) {
+                return;
+            }
+            SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(act);
+
+            // 1. Sharpness slider only applies when a Vulkan upscaler is selected
+            String upscaler = sp.getString(
+                    PreferenceConfiguration.VIDEO_UPSCALER_PREF_STRING,
+                    PreferenceConfiguration.DEFAULT_VIDEO_UPSCALER
+            );
+            Preference sharpnessPref = findPreference(PreferenceConfiguration.VIDEO_SHARPNESS_PREF_STRING);
+            if (sharpnessPref != null) {
+                sharpnessPref.setEnabled(!PreferenceConfiguration.VIDEO_UPSCALER_NONE.equals(upscaler));
+            }
+
+            // 2. Make HDR10 automatic Vulkan bypass explicit in Upscaler summary when HDR is enabled
+            boolean hdrEnabled = sp.getBoolean("checkbox_enable_hdr", false);
+            Preference upscalerPref = findPreference(PreferenceConfiguration.VIDEO_UPSCALER_PREF_STRING);
+            if (upscalerPref != null) {
+                upscalerPref.setSummary(hdrEnabled
+                        ? R.string.summary_video_upscaler_hdr_bypass
+                        : R.string.summary_video_upscaler);
+            }
+
+            // 3. Reduce Refresh Rate only takes effect in Balanced frame pacing mode
+            String framePacing = sp.getString("frame_pacing", "latency");
+            Preference reduceRefreshPref = findPreference("checkbox_reduce_refresh_rate");
+            if (reduceRefreshPref != null) {
+                reduceRefreshPref.setEnabled("balanced".equals(framePacing));
+            }
+
+            // 4. Explain Auto -> AudioTrack routing when AudioFX is enabled
+            boolean audioFxEnabled = sp.getBoolean("checkbox_enable_audiofx", false);
+            String audioBackend = sp.getString(
+                    PreferenceConfiguration.AUDIO_BACKEND_PREF_STRING,
+                    PreferenceConfiguration.DEFAULT_AUDIO_BACKEND
+            );
+            Preference audioBackendPref = findPreference(PreferenceConfiguration.AUDIO_BACKEND_PREF_STRING);
+            if (audioBackendPref != null) {
+                audioBackendPref.setSummary(
+                        (audioFxEnabled && PreferenceConfiguration.AUDIO_BACKEND_AUTO.equals(audioBackend))
+                                ? R.string.summary_audio_backend_audiofx_fallback
+                                : R.string.summary_audio_backend
+                );
+            }
         }
 
         void syncBackgroundSourceListValue(String value) {
@@ -1096,16 +1163,15 @@ public class StreamSettings extends AppCompatActivity {
                         @Override
                         public void run() {
                             Activity act = SettingsFragment.this.getActivity();
-                            if (act != null && !act.isFinishing()) {
+                            if (act != null && !act.isFinishing() && !act.isDestroyed()) {
                                 String currentCat = (act instanceof StreamSettings)
                                         ? ((StreamSettings) act).getCurrentCategoryKey()
                                         : "category_ui_settings";
                                 Intent intent = new Intent(act, PcView.class);
                                 intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
-                                act.startActivity(intent);
                                 Intent settingsIntent = new Intent(act, StreamSettings.class);
                                 settingsIntent.putExtra(EXTRA_CATEGORY_KEY, currentCat);
-                                act.startActivity(settingsIntent);
+                                act.startActivities(new Intent[]{ intent, settingsIntent });
                             }
                         }
                     }, 150);
@@ -1357,6 +1423,36 @@ public class StreamSettings extends AppCompatActivity {
             }
 
             refreshUiBackgroundPreferenceStates();
+            Preference.OnPreferenceChangeListener streamingDepListener = new Preference.OnPreferenceChangeListener() {
+                @Override
+                public boolean onPreferenceChange(Preference preference, Object newValue) {
+                    new Handler(Looper.getMainLooper()).post(new Runnable() {
+                        @Override
+                        public void run() {
+                            refreshStreamingPreferenceStates();
+                            Activity act = getActivity();
+                            if (act instanceof StreamSettings && ((StreamSettings) act).glassController != null) {
+                                ((StreamSettings) act).glassController.bumpRevision();
+                            }
+                        }
+                    });
+                    return true;
+                }
+            };
+            String[] streamingDepKeys = new String[]{
+                    PreferenceConfiguration.VIDEO_UPSCALER_PREF_STRING,
+                    "checkbox_enable_hdr",
+                    "frame_pacing",
+                    PreferenceConfiguration.AUDIO_BACKEND_PREF_STRING,
+                    "checkbox_enable_audiofx"
+            };
+            for (String depKey : streamingDepKeys) {
+                Preference depPref = findPreference(depKey);
+                if (depPref != null) {
+                    depPref.setOnPreferenceChangeListener(streamingDepListener);
+                }
+            }
+            refreshStreamingPreferenceStates();
             PreferenceScreen screen = getPreferenceScreen();
 
             PreferenceCategory advCategory =
@@ -1685,27 +1781,30 @@ public class StreamSettings extends AppCompatActivity {
 
             // Android L introduces the drop duplicate behavior of releaseOutputBuffer()
             // that the unlock FPS option relies on to not massively increase latency.
-            findPreference(PreferenceConfiguration.UNLOCK_FPS_STRING).setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
-                @Override
-                public boolean onPreferenceChange(Preference preference, Object newValue) {
-                    // HACK: We need to let the preference change succeed before reinitializing to ensure
-                    // it's reflected in the new layout.
-                    final Handler h = new Handler();
-                    h.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            // Ensure the activity is still open when this timeout expires
-                            StreamSettings settingsActivity = (StreamSettings) SettingsFragment.this.getActivity();
-                            if (settingsActivity != null) {
-                                settingsActivity.reloadSettings();
+            Preference unlockFpsPref = findPreference(PreferenceConfiguration.UNLOCK_FPS_STRING);
+            if (unlockFpsPref != null) {
+                unlockFpsPref.setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
+                    @Override
+                    public boolean onPreferenceChange(Preference preference, Object newValue) {
+                        // HACK: We need to let the preference change succeed before reinitializing to ensure
+                        // it's reflected in the new layout.
+                        final Handler h = new Handler(Looper.getMainLooper());
+                        h.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                // Ensure the activity is still open when this timeout expires
+                                StreamSettings settingsActivity = (StreamSettings) SettingsFragment.this.getActivity();
+                                if (settingsActivity != null && !settingsActivity.isFinishing() && !settingsActivity.isDestroyed()) {
+                                    settingsActivity.reloadSettings();
+                                }
                             }
-                        }
-                    }, 500);
+                        }, 500);
 
-                    // Allow the original preference change to take place
-                    return true;
-                }
-            });
+                        // Allow the original preference change to take place
+                        return true;
+                    }
+                });
+            }
 
             // Remove Vulkan upscaler/post-processing options on devices below Android 10 (API 29)
             if (Build.VERSION.SDK_INT < com.limelight.binding.video.VulkanVideoConfig.MIN_API_LEVEL) {

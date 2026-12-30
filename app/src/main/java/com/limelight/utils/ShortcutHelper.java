@@ -15,12 +15,18 @@ import com.limelight.nvstream.http.NvApp;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class ShortcutHelper {
 
-    private static final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private static final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "ShortcutHelper");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final ConcurrentHashMap<String, String> lastReportedHostNames = new ConcurrentHashMap<>();
     private final ShortcutManager sm;
     private final Activity context;
     private final TvChannelHelper tvChannelHelper;
@@ -108,6 +114,16 @@ public class ShortcutHelper {
     }
 
     public void createAppViewShortcut(final ComputerDetails computer, final boolean forceAdd, final boolean newlyPaired) {
+        if (computer == null || computer.uuid == null || computer.name == null) {
+            return;
+        }
+        if (!forceAdd && !newlyPaired) {
+            String prevName = lastReportedHostNames.get(computer.uuid);
+            if (computer.name.equals(prevName)) {
+                return;
+            }
+        }
+        lastReportedHostNames.put(computer.uuid, computer.name);
         executor.execute(new Runnable() {
             @Override
             public void run() {
@@ -197,6 +213,9 @@ public class ShortcutHelper {
     }
 
     public void disableComputerShortcut(final ComputerDetails computer, final CharSequence reason) {
+        if (computer != null && computer.uuid != null) {
+            lastReportedHostNames.remove(computer.uuid);
+        }
         executor.execute(new Runnable() {
             @Override
             public void run() {

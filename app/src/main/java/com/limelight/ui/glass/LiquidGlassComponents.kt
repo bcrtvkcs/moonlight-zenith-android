@@ -21,6 +21,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,6 +38,8 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,6 +72,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -81,6 +87,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -356,7 +363,7 @@ fun LiquidGlassBackgroundLayer(
         bgState.blurredVersion,
         bgState.effectiveBlurDp
     ) {
-        UiBackgroundManager.loadDisplayBitmapSync(context, bgState)
+        UiBackgroundManager.getCachedDisplayBitmapOrLoadAsync(context, bgState)
     }
     val useLiveWindowWallpaper = bgState.isWallpaperActive && displayBitmap == null
 
@@ -405,70 +412,78 @@ private fun AmbientThemeMeshBackground(
     pureBlack: Boolean
 ) {
     val glowScale = if (pureBlack) 0.34f else 0.62f
-    Canvas(
+    Spacer(
         modifier = Modifier
             .fillMaxSize()
             .background(surface)
-    ) {
-        val w = size.width
-        val h = size.height
-        val maxDim = maxOf(w, h)
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val maxDim = maxOf(w, h).coerceAtLeast(1f)
 
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    primary.copy(alpha = 0.55f * glowScale),
-                    primary.copy(alpha = 0.16f * glowScale),
-                    Color.Transparent
-                ),
-                center = Offset(w * 0.14f, h * 0.15f),
-                radius = maxDim * 0.52f
-            ),
-            radius = maxDim * 0.52f,
-            center = Offset(w * 0.14f, h * 0.15f)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    tertiary.copy(alpha = 0.52f * glowScale),
-                    tertiary.copy(alpha = 0.14f * glowScale),
-                    Color.Transparent
-                ),
-                center = Offset(w * 0.88f, h * 0.34f),
-                radius = maxDim * 0.48f
-            ),
-            radius = maxDim * 0.48f,
-            center = Offset(w * 0.88f, h * 0.34f)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    secondaryContainer.copy(alpha = 0.65f * glowScale),
-                    primary.copy(alpha = 0.22f * glowScale),
-                    Color.Transparent
-                ),
-                center = Offset(w * 0.36f, h * 0.84f),
-                radius = maxDim * 0.54f
-            ),
-            radius = maxDim * 0.54f,
-            center = Offset(w * 0.36f, h * 0.84f)
-        )
-        drawLine(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    primary.copy(alpha = 0.30f * glowScale),
-                    tertiary.copy(alpha = 0.28f * glowScale),
-                    Color.Transparent
-                ),
-                start = Offset(0f, h * 0.28f),
-                end = Offset(w, h * 0.68f)
-            ),
-            start = Offset(-w * 0.1f, h * 0.25f),
-            end = Offset(w * 1.1f, h * 0.72f),
-            strokeWidth = maxDim * 0.09f
-        )
-    }
+                val c1 = Offset(w * 0.14f, h * 0.15f)
+                val r1 = maxDim * 0.52f
+                val b1 = Brush.radialGradient(
+                    colors = listOf(
+                        primary.copy(alpha = 0.55f * glowScale),
+                        primary.copy(alpha = 0.16f * glowScale),
+                        Color.Transparent
+                    ),
+                    center = c1,
+                    radius = r1
+                )
+
+                val c2 = Offset(w * 0.88f, h * 0.34f)
+                val r2 = maxDim * 0.48f
+                val b2 = Brush.radialGradient(
+                    colors = listOf(
+                        tertiary.copy(alpha = 0.52f * glowScale),
+                        tertiary.copy(alpha = 0.14f * glowScale),
+                        Color.Transparent
+                    ),
+                    center = c2,
+                    radius = r2
+                )
+
+                val c3 = Offset(w * 0.36f, h * 0.84f)
+                val r3 = maxDim * 0.54f
+                val b3 = Brush.radialGradient(
+                    colors = listOf(
+                        secondaryContainer.copy(alpha = 0.65f * glowScale),
+                        primary.copy(alpha = 0.22f * glowScale),
+                        Color.Transparent
+                    ),
+                    center = c3,
+                    radius = r3
+                )
+
+                val lineBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        primary.copy(alpha = 0.30f * glowScale),
+                        tertiary.copy(alpha = 0.28f * glowScale),
+                        Color.Transparent
+                    ),
+                    start = Offset(0f, h * 0.28f),
+                    end = Offset(w, h * 0.68f)
+                )
+                val lineStart = Offset(-w * 0.1f, h * 0.25f)
+                val lineEnd = Offset(w * 1.1f, h * 0.72f)
+                val lineStroke = maxDim * 0.09f
+
+                onDrawBehind {
+                    drawCircle(brush = b1, radius = r1, center = c1)
+                    drawCircle(brush = b2, radius = r2, center = c2)
+                    drawCircle(brush = b3, radius = r3, center = c3)
+                    drawLine(
+                        brush = lineBrush,
+                        start = lineStart,
+                        end = lineEnd,
+                        strokeWidth = lineStroke
+                    )
+                }
+            }
+    )
 }
 
 @Composable
@@ -547,14 +562,18 @@ fun GlassTopBar(
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val safeInsets = WindowInsets.statusBars
+        .union(WindowInsets.displayCutout)
+        .union(WindowInsets.navigationBars)
+        .asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
-                top = topInsets.calculateTopPadding() + 8.dp,
-                start = 16.dp,
-                end = 16.dp
+                top = safeInsets.calculateTopPadding() + 8.dp,
+                start = safeInsets.calculateStartPadding(layoutDirection) + 16.dp,
+                end = safeInsets.calculateEndPadding(layoutDirection) + 16.dp
             )
     ) {
         Row(
@@ -605,12 +624,16 @@ fun GlassExtendedFab(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "glassFabScale"
     )
-    val navPadding = WindowInsets.navigationBars.asPaddingValues()
+    val navPadding = WindowInsets.navigationBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .padding(bottom = navPadding.calculateBottomPadding() + 18.dp, start = 16.dp)
+            .padding(
+                bottom = navPadding.calculateBottomPadding() + 18.dp,
+                start = navPadding.calculateStartPadding(layoutDirection) + 16.dp
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -889,6 +912,12 @@ fun GlassBottomSheetOverlay(
         ) + fadeOut(animationSpec = tween(150))
     ) {
         val navPadding = WindowInsets.navigationBars.asPaddingValues()
+        val sheetFocusRequester = remember { FocusRequester() }
+        LaunchedEffect(visible) {
+            if (visible) {
+                runCatching { sheetFocusRequester.requestFocus() }
+            }
+        }
         Box(
             contentAlignment = Alignment.BottomCenter,
             modifier = Modifier.fillMaxSize()
@@ -902,6 +931,8 @@ fun GlassBottomSheetOverlay(
                         end = 12.dp,
                         bottom = navPadding.calculateBottomPadding() + 12.dp
                     )
+                    .focusRequester(sheetFocusRequester)
+                    .focusGroup()
                     .liquidGlassSurface(
                         backdrop = backdrop,
                         shape = RoundedCornerShape(28.dp),
@@ -974,6 +1005,12 @@ fun GlassModalDialog(
             animationSpec = tween(150)
         ) + fadeOut(animationSpec = tween(140))
     ) {
+        val modalFocusRequester = remember { FocusRequester() }
+        LaunchedEffect(visible) {
+            if (visible) {
+                runCatching { modalFocusRequester.requestFocus() }
+            }
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.fillMaxSize()
@@ -982,6 +1019,8 @@ fun GlassModalDialog(
                 modifier = Modifier
                     .fillMaxWidth(0.90f)
                     .widthIn(max = 460.dp)
+                    .focusRequester(modalFocusRequester)
+                    .focusGroup()
                     .liquidGlassSurface(
                         backdrop = backdrop,
                         shape = RoundedCornerShape(28.dp),

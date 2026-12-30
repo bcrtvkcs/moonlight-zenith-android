@@ -257,14 +257,24 @@ public class NvHTTP {
         return true;
     }
 
+    private static volatile X509TrustManager cachedDefaultTrustManager;
+    private static final SecureRandom SHARED_SECURE_RANDOM = new SecureRandom();
+    private static final ConnectionPool SHARED_CONNECTION_POOL =
+            new ConnectionPool(5, 30, TimeUnit.SECONDS);
+
     private static X509TrustManager getDefaultTrustManager() {
+        X509TrustManager cached = cachedDefaultTrustManager;
+        if (cached != null) {
+            return cached;
+        }
         try {
             TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
             tmf.init((KeyStore) null);
 
             for (TrustManager tm : tmf.getTrustManagers()) {
                 if (tm instanceof X509TrustManager) {
-                    return (X509TrustManager) tm;
+                    cachedDefaultTrustManager = (X509TrustManager) tm;
+                    return cachedDefaultTrustManager;
                 }
             }
         } catch (NoSuchAlgorithmException e) {
@@ -373,8 +383,18 @@ public class NvHTTP {
             }
         };
 
+        javax.net.ssl.SSLSocketFactory sslSocketFactory;
+        try {
+            SSLContext sc = SSLContext.getInstance("TLS");
+            sc.init(new KeyManager[] { keyManager }, new TrustManager[] { trustManager }, SHARED_SECURE_RANDOM);
+            sslSocketFactory = sc.getSocketFactory();
+        } catch (NoSuchAlgorithmException | KeyManagementException e) {
+            throw new RuntimeException(e);
+        }
+
         httpClientLongConnectTimeout = new OkHttpClient.Builder()
-                .connectionPool(new ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
+                .connectionPool(SHARED_CONNECTION_POOL)
+                .sslSocketFactory(sslSocketFactory, trustManager)
                 .hostnameVerifier(hv)
                 .readTimeout(READ_TIMEOUT, TimeUnit.MILLISECONDS)
                 .connectTimeout(LONG_CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
@@ -753,15 +773,8 @@ public class NvHTTP {
     // This hack is Android-specific but we do it on all platforms
     // because it doesn't really matter
     private OkHttpClient performAndroidTlsHack(OkHttpClient client) {
-        // Doing this each time we create a socket is required
-        // to avoid the SSLv3 fallback that causes connection failures
-        try {
-            SSLContext sc = SSLContext.getInstance("TLS");
-            sc.init(new KeyManager[] { keyManager }, new TrustManager[] { trustManager }, new SecureRandom());
-            return client.newBuilder().sslSocketFactory(sc.getSocketFactory(), trustManager).build();
-        } catch (NoSuchAlgorithmException | KeyManagementException e) {
-            throw new RuntimeException(e);
-        }
+        // SSLSocketFactory is already configured once on the shared OkHttpClient builders
+        return client;
     }
 
     private HttpUrl.Builder createUrlBuilder(HttpUrl baseUrl, String path) {

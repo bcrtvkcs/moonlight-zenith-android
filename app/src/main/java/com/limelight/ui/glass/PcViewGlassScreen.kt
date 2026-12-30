@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -153,6 +156,10 @@ fun PcViewGlassScreen(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE || state.isTv
     val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues()
     val navInsets = WindowInsets.navigationBars.asPaddingValues()
+    val horizontalInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars).asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+    val safeStart = horizontalInsets.calculateStartPadding(layoutDirection)
+    val safeEnd = horizontalInsets.calculateEndPadding(layoutDirection)
 
     LiquidGlassScaffold(
         floatingChrome = { combinedBackdrop ->
@@ -165,7 +172,7 @@ fun PcViewGlassScreen(
                         .padding(
                             top = topInsets.calculateTopPadding() + 14.dp,
                             bottom = navInsets.calculateBottomPadding() + 14.dp,
-                            start = 14.dp
+                            start = safeStart + 14.dp
                         )
                 ) {
                     Column(
@@ -226,8 +233,8 @@ fun PcViewGlassScreen(
                         .align(Alignment.TopStart)
                         .padding(
                             top = topInsets.calculateTopPadding() + 14.dp,
-                            start = 104.dp,
-                            end = 16.dp
+                            start = safeStart + 104.dp,
+                            end = safeEnd + 16.dp
                         )
                 ) {
                     Box(
@@ -299,15 +306,15 @@ fun PcViewGlassScreen(
     ) { backgroundBackdrop ->
         val contentPadding = if (isLandscape) {
             PaddingValues(
-                start = 104.dp,
-                end = 20.dp,
+                start = safeStart + 104.dp,
+                end = safeEnd + 20.dp,
                 top = topInsets.calculateTopPadding() + 74.dp,
                 bottom = navInsets.calculateBottomPadding() + 20.dp
             )
         } else {
             PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
+                start = safeStart + 16.dp,
+                end = safeEnd + 16.dp,
                 top = topInsets.calculateTopPadding() + 84.dp,
                 bottom = navInsets.calculateBottomPadding() + 92.dp
             )

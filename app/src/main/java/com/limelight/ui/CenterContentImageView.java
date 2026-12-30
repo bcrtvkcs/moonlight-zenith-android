@@ -9,19 +9,31 @@ import android.os.Build;
 import android.util.AttributeSet;
 import android.widget.ImageView;
 
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * An ImageView that behaves like centerCrop for full-bleed cover art,
  * while automatically detecting the visual foreground bounds (such as
  * Sunshine's Desktop and Steam icons + labels on solid/gradient backgrounds)
- * and centering them vertically and horizontally within the card rectangle.
+ * on a background thread using bulk getPixels() and centering them cleanly.
  */
 public class CenterContentImageView extends ImageView {
     private static final Map<Bitmap, float[]> CENTER_CACHE =
             Collections.synchronizedMap(new WeakHashMap<Bitmap, float[]>());
+    private static final Set<Bitmap> IN_FLIGHT =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Bitmap, Boolean>()));
+    private static final ExecutorService CENTER_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "BoxArt-CenterScan");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
 
     private final Matrix drawMatrix = new Matrix();
 
@@ -104,10 +116,12 @@ public class CenterContentImageView extends ImageView {
         if (d instanceof BitmapDrawable) {
             Bitmap bmp = ((BitmapDrawable) d).getBitmap();
             if (bmp != null && !bmp.isRecycled()) {
-                float[] visualCenter = getNormalizedVisualCenter(bmp);
-                if (visualCenter != null) {
-                    normCenterX = visualCenter[0];
-                    normCenterY = visualCenter[1];
+                float[] cached = CENTER_CACHE.get(bmp);
+                if (cached != null) {
+                    normCenterX = cached[0];
+                    normCenterY = cached[1];
+                } else {
+                    scheduleAsyncCenterScan(bmp);
                 }
             }
         }
@@ -133,21 +147,43 @@ public class CenterContentImageView extends ImageView {
         setImageMatrix(drawMatrix);
     }
 
-    /**
-     * Returns normalized [centerX, centerY] in [0.0f .. 1.0f] relative to the bitmap's width and height.
-     */
-    private static float[] getNormalizedVisualCenter(Bitmap bmp) {
-        float[] cached = CENTER_CACHE.get(bmp);
-        if (cached != null) {
-            return cached;
+    private void scheduleAsyncCenterScan(final Bitmap bmp) {
+        if (!IN_FLIGHT.add(bmp)) {
+            return;
         }
+        final WeakReference<CenterContentImageView> viewRef = new WeakReference<>(this);
+        CENTER_EXECUTOR.execute(() -> {
+            try {
+                if (bmp.isRecycled()) {
+                    return;
+                }
+                float[] center = computeNormalizedVisualCenter(bmp);
+                CENTER_CACHE.put(bmp, center);
+                CenterContentImageView view = viewRef.get();
+                if (view != null && (Math.abs(center[0] - 0.5f) > 0.002f || Math.abs(center[1] - 0.5f) > 0.002f)) {
+                    view.post(() -> {
+                        CenterContentImageView v = viewRef.get();
+                        if (v != null && v.isAttachedToWindow()) {
+                            v.updateImageMatrix();
+                        }
+                    });
+                }
+            } finally {
+                IN_FLIGHT.remove(bmp);
+            }
+        });
+    }
 
+    /**
+     * Computes normalized [centerX, centerY] in [0.0f .. 1.0f] using a single bulk getPixels() read
+     * on a background thread (replacing tens of thousands of UI-thread getPixel() JNI calls).
+     */
+    private static float[] computeNormalizedVisualCenter(Bitmap bmp) {
         int w = bmp.getWidth();
         int h = bmp.getHeight();
         float[] result = new float[]{0.5f, 0.5f};
 
         if (w < 24 || h < 24) {
-            CENTER_CACHE.put(bmp, result);
             return result;
         }
 
@@ -158,11 +194,13 @@ public class CenterContentImageView extends ImageView {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bmp.getConfig() == Bitmap.Config.HARDWARE) {
                 readableBmp = bmp.copy(Bitmap.Config.ARGB_8888, false);
                 if (readableBmp == null) {
-                    CENTER_CACHE.put(bmp, result);
                     return result;
                 }
                 copied = true;
             }
+
+            int[] pixels = new int[w * h];
+            readableBmp.getPixels(pixels, 0, w, 0, 0, w, h);
 
             int marginX = Math.max(3, w / 25);
             int marginY = Math.max(3, h / 25);
@@ -181,8 +219,9 @@ public class CenterContentImageView extends ImageView {
 
             for (int y = marginY; y < h - marginY; y += 2) {
                 totalSampledRows++;
-                int leftColor = readableBmp.getPixel(marginX, y);
-                int rightColor = readableBmp.getPixel(w - 1 - marginX, y);
+                int rowOff = y * w;
+                int leftColor = pixels[rowOff + marginX];
+                int rightColor = pixels[rowOff + (w - 1 - marginX)];
 
                 int lR = (leftColor >> 16) & 0xFF;
                 int lG = (leftColor >> 8) & 0xFF;
@@ -214,7 +253,7 @@ public class CenterContentImageView extends ImageView {
                 int rowMaxX = -1;
 
                 for (int x = marginX + 4; x < w - marginX - 4; x += 2) {
-                    int c = readableBmp.getPixel(x, y);
+                    int c = pixels[rowOff + x];
                     int cR = (c >> 16) & 0xFF;
                     int cG = (c >> 8) & 0xFF;
                     int cB = c & 0xFF;
@@ -250,14 +289,13 @@ public class CenterContentImageView extends ImageView {
                     result[0] = ((minX + maxX) * 0.5f) / (float) w;
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         } finally {
             if (copied && readableBmp != null && readableBmp != bmp) {
                 readableBmp.recycle();
             }
         }
 
-        CENTER_CACHE.put(bmp, result);
         return result;
     }
 }

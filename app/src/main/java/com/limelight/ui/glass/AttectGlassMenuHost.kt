@@ -20,13 +20,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,7 +48,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,7 +58,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -460,6 +465,12 @@ private fun AttectGlassMenuScreen(
                     animationSpec = tween(140)
                 ) + fadeOut(animationSpec = tween(140))
             ) {
+                val menuFocusRequester = remember { FocusRequester() }
+                LaunchedEffect(entered, visible, subPicker) {
+                    if (entered && visible) {
+                        runCatching { menuFocusRequester.requestFocus() }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 14.dp)
@@ -471,52 +482,59 @@ private fun AttectGlassMenuScreen(
                                 else -> 440.dp
                             }
                         )
+                        .focusRequester(menuFocusRequester)
+                        .focusGroup()
                 ) {
                     // Contained strictly inside the Attect panel bounds so the live game stream
                     // outside remains 100% clear/unblurred while the panel & buttons refract glass.
-                    Canvas(
+                    Spacer(
                         modifier = Modifier
                             .matchParentSize()
                             .clip(RoundedCornerShape(26.dp))
                             .layerBackdrop(panelBackdrop)
-                    ) {
-                        val w = size.width
-                        val h = size.height
-                        drawRect(colorScheme.surface.copy(alpha = 0.48f))
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(colorScheme.primary.copy(alpha = 0.34f), Color.Transparent),
-                                center = Offset(w * 0.16f, h * 0.28f),
-                                radius = w * 0.38f
-                            ),
-                            radius = w * 0.38f,
-                            center = Offset(w * 0.16f, h * 0.28f)
-                        )
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(colorScheme.tertiary.copy(alpha = 0.30f), Color.Transparent),
-                                center = Offset(w * 0.84f, h * 0.72f),
-                                radius = w * 0.36f
-                            ),
-                            radius = w * 0.36f,
-                            center = Offset(w * 0.84f, h * 0.72f)
-                        )
-                        drawLine(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.18f),
-                                    colorScheme.primary.copy(alpha = 0.24f),
-                                    Color.Transparent
-                                ),
-                                start = Offset(0f, 0f),
-                                end = Offset(w, h)
-                            ),
-                            start = Offset(0f, 0f),
-                            end = Offset(w, h),
-                            strokeWidth = h * 0.26f
-                        )
-                    }
+                            .drawWithCache {
+                                val w = size.width
+                                val h = size.height
+                                val bgColor = colorScheme.surface.copy(alpha = 0.48f)
+                                val c1 = Offset(w * 0.16f, h * 0.28f)
+                                val r1 = (w * 0.38f).coerceAtLeast(1f)
+                                val b1 = Brush.radialGradient(
+                                    colors = listOf(colorScheme.primary.copy(alpha = 0.34f), Color.Transparent),
+                                    center = c1,
+                                    radius = r1
+                                )
+                                val c2 = Offset(w * 0.84f, h * 0.72f)
+                                val r2 = (w * 0.36f).coerceAtLeast(1f)
+                                val b2 = Brush.radialGradient(
+                                    colors = listOf(colorScheme.tertiary.copy(alpha = 0.30f), Color.Transparent),
+                                    center = c2,
+                                    radius = r2
+                                )
+                                val lineBrush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.18f),
+                                        colorScheme.primary.copy(alpha = 0.24f),
+                                        Color.Transparent
+                                    ),
+                                    start = Offset(0f, 0f),
+                                    end = Offset(w, h)
+                                )
+                                val lineEnd = Offset(w, h)
+                                val lineStroke = h * 0.26f
+                                onDrawBehind {
+                                    drawRect(bgColor)
+                                    drawCircle(brush = b1, radius = r1, center = c1)
+                                    drawCircle(brush = b2, radius = r2, center = c2)
+                                    drawLine(
+                                        brush = lineBrush,
+                                        start = Offset.Zero,
+                                        end = lineEnd,
+                                        strokeWidth = lineStroke
+                                    )
+                                }
+                            }
+                    )
 
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -544,8 +562,13 @@ private fun AttectGlassMenuScreen(
                                             subPickerFlow.value = AttectGlassSubPicker.AUDIO_OUTPUT
                                         GameAttectActivity.ACTION_KEYBOARD_LAYOUT ->
                                             subPickerFlow.value = AttectGlassSubPicker.KEYBOARD_LAYOUT
-                                        GameAttectActivity.ACTION_VIDEO_UPSCALER ->
-                                            subPickerFlow.value = AttectGlassSubPicker.VIDEO_UPSCALER
+                                        GameAttectActivity.ACTION_VIDEO_UPSCALER -> {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                subPickerFlow.value = AttectGlassSubPicker.VIDEO_UPSCALER
+                                            } else {
+                                                onAction(actionId)
+                                            }
+                                        }
                                         else -> onAction(actionId)
                                     }
                                 }
@@ -577,6 +600,7 @@ private fun AttectGlassMenuScreen(
                                     initialSharpness = quickState.sharpnessPercent,
                                     initialDebanding = quickState.debandingEnabled,
                                     initialFakeHdr = quickState.fakeHdrEnabled,
+                                    backdrop = panelBackdrop,
                                     onLiveChange = onVideoEffectsApplied
                                 )
                             }
@@ -791,6 +815,7 @@ private fun ColumnScope.AttectGlassVideoUpscalerPicker(
     initialSharpness: Int,
     initialDebanding: Boolean,
     initialFakeHdr: Boolean,
+    backdrop: Backdrop,
     onLiveChange: (upscaler: String, sharpness: Int, debanding: Boolean, fakeHdr: Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -898,11 +923,14 @@ private fun ColumnScope.AttectGlassVideoUpscalerPicker(
             }
         }
 
-        // Compact sharpness bar with immediate live update
+        // Compact sharpness bar with immediate live update (disabled when upscaler is Off)
+        val sharpnessEnabled = selectedUpscaler != "none"
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (sharpnessEnabled) 1f else 0.42f)
         ) {
             Text(
                 text = stringResource(R.string.title_video_sharpness),
@@ -910,16 +938,17 @@ private fun ColumnScope.AttectGlassVideoUpscalerPicker(
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
             )
-            Slider(
-                value = sharpness.toFloat(),
-                onValueChange = { raw ->
-                    val stepped = ((raw / 5f).toInt() * 5).coerceIn(0, 100)
-                    if (stepped != sharpness) {
+            LiquidGlassSlider(
+                value = sharpness,
+                minValue = 0,
+                maxValue = 100,
+                step = 5,
+                onValueChange = { stepped ->
+                    if (sharpnessEnabled && stepped != sharpness) {
                         emitLive(sharp = stepped)
                     }
                 },
-                valueRange = 0f..100f,
-                steps = 19,
+                backdrop = backdrop,
                 modifier = Modifier.weight(1f)
             )
             Text(
@@ -1013,8 +1042,9 @@ private fun AttectGlassRow(
         specs.forEach { spec ->
             val interactionSource = remember { MutableInteractionSource() }
             val isPressed by interactionSource.collectIsPressedAsState()
+            val isFocused by interactionSource.collectIsFocusedAsState()
             val scale by animateFloatAsState(
-                targetValue = if (isPressed) 0.93f else 1f,
+                targetValue = if (isPressed) 0.93f else if (isFocused) 1.03f else 1f,
                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
                 label = "attectChipScale"
             )
@@ -1023,7 +1053,7 @@ private fun AttectGlassRow(
                 AttectChipTone.PRIMARY -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
                 AttectChipTone.DESTRUCTIVE -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.48f)
                 AttectChipTone.NVIDIA -> Color(0xFF1A4B2E).copy(alpha = 0.44f)
-                AttectChipTone.STANDARD -> tokens.cardTint.copy(alpha = (tokens.cardTint.alpha * 0.85f).coerceIn(0.10f, 0.36f))
+                AttectChipTone.STANDARD -> tokens.cardTint.copy(alpha = (tokens.cardTint.alpha * 0.85f).coerceIn(0.14f, 0.36f))
             }
             val textColor = when (spec.tone) {
                 AttectChipTone.PRIMARY -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -1041,15 +1071,12 @@ private fun AttectGlassRow(
                         scaleX = scale
                         scaleY = scale
                     }
-                    .liquidGlassSurface(
-                        backdrop = backdrop,
+                    .nestedGlassSurface(
                         shape = RoundedCornerShape(16.dp),
-                        level = if (spec.tone == AttectChipTone.STANDARD) GlassElevationLevel.CHROME else GlassElevationLevel.ACCENT,
-                        tintOverride = chipTint,
-                        enableBlur = false,
-                        enableLens = true,
-                        enableShadow = false
+                        fillColor = chipTint,
+                        isFocused = isFocused
                     )
+                    .focusable(interactionSource = interactionSource)
                     .combinedClickable(
                         interactionSource = interactionSource,
                         indication = null,

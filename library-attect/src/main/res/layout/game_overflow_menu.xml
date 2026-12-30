@@ -23,11 +23,18 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_margin="14dp"
+            android:clickable="true"
+            android:focusable="false"
             app:cardCornerRadius="24dp"
             app:cardElevation="8dp"
             app:strokeWidth="1dp"
             app:strokeColor="?attr/colorOutlineVariant"
             app:cardBackgroundColor="?attr/colorSurfaceContainer">
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fillViewport="false">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -48,7 +55,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_primary_chip_bg">
+                        android:background="@drawable/m3_overflow_primary_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -66,7 +75,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_primary_chip_bg">
+                        android:background="@drawable/m3_overflow_primary_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -84,7 +95,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -101,7 +114,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -206,7 +221,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -223,7 +240,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -241,6 +260,8 @@
                         android:layout_weight="1"
                         android:layout_margin="3dp"
                         android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true"
                         tools:ignore="DuplicateIds">
 
                         <TextView
@@ -259,6 +280,8 @@
                         android:layout_weight="1"
                         android:layout_margin="3dp"
                         android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true"
                         tools:ignore="DuplicateIds">
 
                         <TextView
@@ -276,7 +299,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -293,7 +318,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -310,7 +337,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -327,7 +356,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -352,7 +383,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -371,7 +404,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -520,7 +555,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -537,7 +574,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -554,7 +593,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -571,7 +612,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -588,7 +631,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -605,7 +650,9 @@
                         android:layout_height="@dimen/game_overflow_menu_height"
                         android:layout_weight="1"
                         android:layout_margin="3dp"
-                        android:background="@drawable/m3_overflow_chip_bg">
+                        android:background="@drawable/m3_overflow_chip_bg"
+                        android:clickable="true"
+                        android:focusable="true">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -618,6 +665,7 @@
                 </LinearLayout>
 
             </LinearLayout>
+            </ScrollView>
         </com.google.android.material.card.MaterialCardView>
     </FrameLayout>
 </merge>

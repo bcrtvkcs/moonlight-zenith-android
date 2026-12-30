@@ -1,10 +1,13 @@
 package com.limelight.ui.glass
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.preference.CheckBoxPreference
 import android.preference.ListPreference
 import android.preference.Preference
+import android.widget.Toast
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -24,6 +27,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,12 +70,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.limelight.R
 import com.limelight.preferences.ConfirmDeleteOscPreference
@@ -81,16 +89,20 @@ import com.limelight.preferences.SeekBarPreference
 import com.limelight.preferences.StreamSettings
 import com.limelight.ui.background.UiBackgroundManager
 import com.limelight.ui.background.UiBackgroundState
+import com.limelight.utils.CodecDiagnosticsHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class StreamSettingsGlassUiState(
     val categories: List<StreamSettings.CategoryTab> = emptyList(),
     val initialCategoryKey: String = "category_basic_settings",
-    val revision: Int = 0
+    val revision: Int = 0,
+    val codecDiagnosticsRequestToken: Int = 0
 )
 
 class StreamSettingsGlassController {
@@ -107,6 +119,12 @@ class StreamSettingsGlassController {
 
     fun bumpRevision() {
         _uiState.value = _uiState.value.copy(revision = _uiState.value.revision + 1)
+    }
+
+    fun openCodecDiagnostics() {
+        _uiState.value = _uiState.value.copy(
+            codecDiagnosticsRequestToken = _uiState.value.codecDiagnosticsRequestToken + 1
+        )
     }
 }
 
@@ -139,6 +157,7 @@ private sealed class SettingsDialogState {
     data class AudioOutput(val pref: M3AudioOutputPreference) : SettingsDialogState()
     data class SliderDialog(val pref: SeekBarPreference) : SettingsDialogState()
     data class ConfirmOscReset(val pref: ConfirmDeleteOscPreference) : SettingsDialogState()
+    object CodecDiagnostics : SettingsDialogState()
 }
 
 private fun isGlassOpticalSliderKey(key: String?): Boolean {
@@ -218,6 +237,16 @@ fun StreamSettingsGlassScreen(
 
     val topInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues()
     val navInsets = WindowInsets.navigationBars.asPaddingValues()
+    val horizontalInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars).asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+    val safeStart = horizontalInsets.calculateStartPadding(layoutDirection)
+    val safeEnd = horizontalInsets.calculateEndPadding(layoutDirection)
+
+    LaunchedEffect(uiState.codecDiagnosticsRequestToken) {
+        if (uiState.codecDiagnosticsRequestToken > 0) {
+            activeDialog = SettingsDialogState.CodecDiagnostics
+        }
+    }
 
     LiquidGlassScaffold(
         floatingChrome = { combinedBackdrop ->
@@ -367,6 +396,67 @@ fun StreamSettingsGlassScreen(
                             )
                         }
                     }
+                    is SettingsDialogState.CodecDiagnostics -> {
+                        val ctx = LocalContext.current
+                        var reportText by remember { mutableStateOf<String?>(null) }
+                        LaunchedEffect(Unit) {
+                            reportText = withContext(Dispatchers.IO) {
+                                CodecDiagnosticsHelper.buildReport(ctx)
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.codec_diagnostics_dialog_title),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 120.dp, max = 380.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                text = reportText ?: stringResource(R.string.codec_diagnostics_loading),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            GlassActionButton(
+                                text = stringResource(R.string.codec_diagnostics_copy),
+                                onClick = {
+                                    val readyReport = reportText
+                                    if (readyReport != null) {
+                                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(
+                                            ClipData.newPlainText("Moonlight Zenith Codec Diagnostics", readyReport)
+                                        )
+                                        Toast.makeText(ctx, R.string.codec_diagnostics_copied, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                backdrop = combinedBackdrop,
+                                nestedInGlass = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            GlassActionButton(
+                                text = stringResource(R.string.codec_diagnostics_close),
+                                onClick = { activeDialog = null },
+                                primary = true,
+                                backdrop = combinedBackdrop,
+                                nestedInGlass = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -391,8 +481,8 @@ fun StreamSettingsGlassScreen(
 
                 LazyColumn(
                     contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
+                        start = safeStart + 16.dp,
+                        end = safeEnd + 16.dp,
                         top = topPad,
                         bottom = bottomPad
                     ),
@@ -428,6 +518,7 @@ fun StreamSettingsGlassScreen(
                                 GlassCustomBackgroundPickerCard(
                                     hasCustomImage = bgState.hasCustomImage,
                                     imageVersion = bgState.imageVersion,
+                                    blurredVersion = bgState.blurredVersion,
                                     backdrop = backgroundBackdrop,
                                     onPickImage = callbacks::onPickCustomBackgroundImage,
                                     onClearImage = callbacks::onClearCustomBackgroundImage
@@ -487,13 +578,14 @@ fun StreamSettingsGlassScreen(
 private fun GlassCustomBackgroundPickerCard(
     hasCustomImage: Boolean,
     imageVersion: Long,
+    blurredVersion: Long,
     backdrop: Backdrop,
     onPickImage: () -> Unit,
     onClearImage: () -> Unit
 ) {
     val context = LocalContext.current
-    val previewBmp = remember(hasCustomImage, imageVersion) {
-        if (hasCustomImage) UiBackgroundManager.loadCustomBitmapSync(context) else null
+    val previewBmp = remember(hasCustomImage, imageVersion, blurredVersion) {
+        if (hasCustomImage) UiBackgroundManager.getCachedCustomBitmapOrLoadAsync(context) else null
     }
 
     Column(

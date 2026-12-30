@@ -111,6 +111,17 @@ object UiBackgroundManager {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val previewBlurGen = AtomicInteger(0)
     private val committedBlurGen = AtomicInteger(0)
+    private val customDecodeGen = AtomicInteger(0)
+    private val wallpaperBlurGen = AtomicInteger(0)
+
+    @Volatile
+    private var inFlightCustomDecodeVersion: Long = Long.MIN_VALUE
+
+    @Volatile
+    private var inFlightCommittedBlurKey: String? = null
+
+    @Volatile
+    private var inFlightWallpaperBlurKey: String? = null
 
     private val _state = MutableStateFlow(UiBackgroundState())
     val state: StateFlow<UiBackgroundState> = _state.asStateFlow()
@@ -270,7 +281,13 @@ object UiBackgroundManager {
     }
 
     @JvmStatic
+    fun clearXmlBlurRefreshCallback() {
+        xmlBlurRefreshCallback = null
+    }
+
+    @JvmStatic
     fun clearLivePreview() {
+        xmlBlurRefreshCallback = null
         previewBlurGen.incrementAndGet()
         val hadPreviewBlur = cachedPreviewBlurredBitmap != null || cachedPreviewBlurDp != -1
         cachedPreviewBlurredBitmap = null
@@ -488,44 +505,54 @@ object UiBackgroundManager {
         if (existing != null && !existing.isRecycled && cachedBlurredMetaKey == expectedKey) {
             return
         }
+        if (inFlightCommittedBlurKey == expectedKey) {
+            return
+        }
+        inFlightCommittedBlurKey = expectedKey
         val token = committedBlurGen.incrementAndGet()
         ioExecutor.execute {
-            if (committedBlurGen.get() != token) return@execute
-            val metaFile = getBlurredMetaFile(context)
-            val blurFile = getBlurredImageFile(context)
-            val diskMatch = try {
-                metaFile.exists() && blurFile.exists() && blurFile.length() > 0L &&
-                    metaFile.readText().trim() == expectedKey
-            } catch (_: Throwable) {
-                false
-            }
-
-            val result = if (diskMatch) {
-                try {
-                    val opts = BitmapFactory.Options().apply {
-                        inPreferredConfig = Bitmap.Config.ARGB_8888
-                    }
-                    BitmapFactory.decodeFile(blurFile.absolutePath, opts)?.also { bmp ->
-                        cachedBlurredBitmap = bmp
-                        cachedBlurredMetaKey = expectedKey
-                    }
+            try {
+                if (committedBlurGen.get() != token) return@execute
+                val metaFile = getBlurredMetaFile(context)
+                val blurFile = getBlurredImageFile(context)
+                val diskMatch = try {
+                    metaFile.exists() && blurFile.exists() && blurFile.length() > 0L &&
+                        metaFile.readText().trim() == expectedKey
                 } catch (_: Throwable) {
-                    null
+                    false
                 }
-            } else {
-                null
-            } ?: run {
-                val src = loadCustomBitmapSync(context)
-                if (src != null && !src.isRecycled) {
-                    generateAndSaveCommittedBlurSync(context, src, blurDp)
+
+                val result = if (diskMatch) {
+                    try {
+                        val opts = BitmapFactory.Options().apply {
+                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                        }
+                        BitmapFactory.decodeFile(blurFile.absolutePath, opts)?.also { bmp ->
+                            cachedBlurredBitmap = bmp
+                            cachedBlurredMetaKey = expectedKey
+                        }
+                    } catch (_: Throwable) {
+                        null
+                    }
                 } else {
                     null
+                } ?: run {
+                    val src = loadCustomBitmapSync(context)
+                    if (src != null && !src.isRecycled) {
+                        generateAndSaveCommittedBlurSync(context, src, blurDp)
+                    } else {
+                        null
+                    }
                 }
-            }
 
-        if (result != null && committedBlurGen.get() == token) {
-                mainHandler.post {
-                    notifyBlurVersionUpdated()
+                if (result != null && committedBlurGen.get() == token) {
+                    mainHandler.post {
+                        notifyBlurVersionUpdated()
+                    }
+                }
+            } finally {
+                if (inFlightCommittedBlurKey == expectedKey) {
+                    inFlightCommittedBlurKey = null
                 }
             }
         }
@@ -746,6 +773,124 @@ object UiBackgroundManager {
      * original custom/wallpaper image (`blurDp == 0`) or the pre-computed static blurred Bitmap
      * (`blurDp > 0`) so rendering the background incurs ZERO per-frame GPU blur cost.
      */
+    /**
+     * Non-blocking RAM-cache lookup for the full custom background bitmap.
+     * If not yet cached in memory, schedules background decoding on [ioExecutor] and publishes a
+     * version bump when ready so the UI thread never blocks decoding large WebP/ARGB bitmaps.
+     */
+    @JvmStatic
+    fun getCachedCustomBitmapOrLoadAsync(context: Context): Bitmap? {
+        val curVersion = _state.value.imageVersion
+        val cached = cachedCustomBitmap
+        if (cached != null && !cached.isRecycled && cachedCustomBitmapVersion == curVersion) {
+            return cached
+        }
+        val appCtx = context.applicationContext
+        if (inFlightCustomDecodeVersion != curVersion) {
+            inFlightCustomDecodeVersion = curVersion
+            val token = customDecodeGen.incrementAndGet()
+            ioExecutor.execute {
+                try {
+                    if (customDecodeGen.get() != token) return@execute
+                    val bmp = loadCustomBitmapSync(appCtx)
+                    if (bmp != null && customDecodeGen.get() == token) {
+                        mainHandler.post { notifyBlurVersionUpdated() }
+                    }
+                } finally {
+                    if (inFlightCustomDecodeVersion == curVersion) {
+                        inFlightCustomDecodeVersion = Long.MIN_VALUE
+                    }
+                }
+            }
+        }
+        return cached?.takeIf { !it.isRecycled }
+    }
+
+    /**
+     * Non-blocking RAM-cache lookup for the active display background bitmap (crisp or blurred).
+     * Never performs synchronous disk I/O or 18+ MB bitmap decodes on the UI thread; schedules
+     * background decoding/blurring and notifies Compose/XML listeners as soon as ready.
+     */
+    @JvmStatic
+    fun getCachedDisplayBitmapOrLoadAsync(
+        context: Context,
+        bgState: UiBackgroundState = _state.value
+    ): Bitmap? {
+        val targetBlur = bgState.effectiveBlurDp
+        val appCtx = context.applicationContext
+        return when {
+            bgState.isCustomImageActive -> {
+                if (targetBlur <= 0) {
+                    getCachedCustomBitmapOrLoadAsync(appCtx)
+                } else if (bgState.previewBlurDp != null) {
+                    val previewBmp = cachedPreviewBlurredBitmap
+                    if (previewBmp != null && !previewBmp.isRecycled && cachedPreviewBlurDp == targetBlur) {
+                        previewBmp
+                    } else {
+                        schedulePreviewBlurAsync(appCtx, targetBlur)
+                        previewBmp?.takeIf { !it.isRecycled }
+                            ?: cachedBlurredBitmap?.takeIf { !it.isRecycled }
+                            ?: getCachedCustomBitmapOrLoadAsync(appCtx)
+                    }
+                } else {
+                    val expectedKey = computeCustomBlurMetaKey(appCtx, targetBlur)
+                    val mem = cachedBlurredBitmap
+                    if (mem != null && !mem.isRecycled && expectedKey != null && cachedBlurredMetaKey == expectedKey) {
+                        mem
+                    } else {
+                        ensureCommittedBlurBitmapAsync(appCtx, targetBlur)
+                        mem?.takeIf { !it.isRecycled } ?: getCachedCustomBitmapOrLoadAsync(appCtx)
+                    }
+                }
+            }
+            bgState.isWallpaperActive -> {
+                val wp = tryLoadWallpaperBitmap(appCtx) ?: return null
+                if (targetBlur <= 0) {
+                    wp
+                } else if (bgState.previewBlurDp != null) {
+                    val previewBmp = cachedPreviewBlurredBitmap
+                    if (previewBmp != null && !previewBmp.isRecycled && cachedPreviewBlurDp == targetBlur) {
+                        previewBmp
+                    } else {
+                        schedulePreviewBlurAsync(appCtx, targetBlur)
+                        previewBmp?.takeIf { !it.isRecycled } ?: wp
+                    }
+                } else {
+                    val wpKey = "${cachedWallpaperId}_$targetBlur"
+                    val cachedWpBlur = cachedWallpaperBlurredBitmap
+                    if (cachedWpBlur != null && !cachedWpBlur.isRecycled && cachedWallpaperBlurKey == wpKey) {
+                        cachedWpBlur
+                    } else {
+                        scheduleWallpaperBlurAsync(wp, targetBlur, wpKey)
+                        cachedWpBlur?.takeIf { !it.isRecycled } ?: wp
+                    }
+                }
+            }
+            else -> null
+        }
+    }
+
+    private fun scheduleWallpaperBlurAsync(wp: Bitmap, targetBlur: Int, wpKey: String) {
+        if (inFlightWallpaperBlurKey == wpKey) return
+        inFlightWallpaperBlurKey = wpKey
+        val token = wallpaperBlurGen.incrementAndGet()
+        ioExecutor.execute {
+            try {
+                if (wallpaperBlurGen.get() != token || wp.isRecycled) return@execute
+                val blurred = createPreBlurredBitmap(wp, targetBlur, COMMITTED_BLUR_MAX_DIM_PX)
+                if (wallpaperBlurGen.get() == token) {
+                    cachedWallpaperBlurredBitmap = blurred
+                    cachedWallpaperBlurKey = wpKey
+                    mainHandler.post { notifyBlurVersionUpdated() }
+                }
+            } finally {
+                if (inFlightWallpaperBlurKey == wpKey) {
+                    inFlightWallpaperBlurKey = null
+                }
+            }
+        }
+    }
+
     @JvmStatic
     fun loadDisplayBitmapSync(context: Context, bgState: UiBackgroundState = _state.value): Bitmap? {
         val targetBlur = bgState.effectiveBlurDp
@@ -814,15 +959,7 @@ object UiBackgroundManager {
                     if (cachedWpBlur != null && !cachedWpBlur.isRecycled && cachedWallpaperBlurKey == wpKey) {
                         cachedWpBlur
                     } else {
-                        ioExecutor.execute {
-                            val blurred = createPreBlurredBitmap(wp, targetBlur, COMMITTED_BLUR_MAX_DIM_PX)
-                            cachedWallpaperBlurredBitmap = blurred
-                            cachedWallpaperBlurKey = wpKey
-                            mainHandler.post {
-                                val cur = _state.value
-                                _state.value = cur.copy(blurredVersion = cur.blurredVersion + 1L)
-                            }
-                        }
+                        scheduleWallpaperBlurAsync(wp, targetBlur, wpKey)
                         cachedWpBlur?.takeIf { !it.isRecycled } ?: wp
                     }
                 }
@@ -1036,7 +1173,7 @@ object UiBackgroundManager {
                 }
             }
             bgContainer.setBackgroundColor(themeSurfaceColor)
-            val bitmap = loadDisplayBitmapSync(activity, bgState)
+            val bitmap = getCachedDisplayBitmapOrLoadAsync(activity, bgState)
             if (bitmap != null && !bitmap.isRecycled) {
                 val imgView = ImageView(activity).apply {
                     layoutParams = FrameLayout.LayoutParams(

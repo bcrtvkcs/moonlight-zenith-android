@@ -238,6 +238,10 @@ public class JmDNSDiscoveryAgent extends MdnsDiscoveryAgent implements ServiceLi
             discoveryThread.interrupt();
             discoveryThread = null;
         }
+        synchronized (pendingResolution) {
+            pendingResolution.clear();
+        }
+        clearDiscoveredComputers();
     }
 
     @Override
@@ -259,7 +263,12 @@ public class JmDNSDiscoveryAgent extends MdnsDiscoveryAgent implements ServiceLi
 
     @Override
     public void serviceRemoved(ServiceEvent event) {
-        LimeLog.info("mDNS: Machine disappeared: "+event.getInfo().getName());
+        String name = event.getInfo().getName();
+        LimeLog.info("mDNS: Machine disappeared: " + name);
+        synchronized (pendingResolution) {
+            pendingResolution.remove(name);
+        }
+        removeDiscoveredComputerByName(name);
     }
 
     @Override

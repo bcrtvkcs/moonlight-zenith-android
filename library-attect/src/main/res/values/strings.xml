@@ -27,6 +27,6 @@
     <string name="virtual_key_nvidia_screenshot">Screenshot</string>
     <string name="virtual_key_nvidia_photo_mode">Photo Mode</string>
     <string name="virtual_key_nvidia_game_filter">Game Filter</string>
-    <string name="virtual_key_nvidia_instantly_relay">Instant Relay</string>
+    <string name="virtual_key_nvidia_instantly_relay">Instant Replay</string>
     <string name="virtual_key_nvidia_record">Record</string>
 </resources>

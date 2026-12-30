@@ -11,11 +11,10 @@ import android.widget.RelativeLayout
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.newSingleThreadContext
-import kotlinx.coroutines.withContext
 import studio.attect.limelight.ui.TouchDragListener
 
 /**
@@ -37,8 +36,10 @@ abstract class GameAttectActivity : Activity() {
         val fakeHdrEnabled: Boolean = false
     )
 
-    private val myCoroutineContext = newSingleThreadContext("GameAttectActivityCoroutineContext")
-    private val scope = CoroutineScope(myCoroutineContext)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val floatButtonDragListener = TouchDragListener()
+    private var lastPerfOverlayVisible: Boolean = false
+    private var lastPerfOverlayBottomPx: Int = 0
 
     private lateinit var translateKeyCode: (keyCode: Int, device: Int) -> Short
     private lateinit var sendKeyboardInput: (translatedKeyCode: Short, keyDirection: Byte, modifierState: Byte, flags: Byte) -> Unit
@@ -342,13 +343,31 @@ abstract class GameAttectActivity : Activity() {
         floatButton.setImageResource(appIconResId)
         floatButton.apply {
             alpha = 0.5f
-            setOnTouchListener(TouchDragListener())
+            setOnTouchListener(floatButtonDragListener)
             setOnClickListener {
                 toggleOverflowMenu()
             }
             setOnLongClickListener {
                 return@setOnLongClickListener true
             }
+            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (!floatButtonDragListener.hasUserDragged) {
+                    positionFloatButtonAutomatically()
+                } else {
+                    floatButtonDragListener.clampToSafeBounds(v)
+                }
+            }
+            setOnApplyWindowInsetsListener { v, insets ->
+                v.post {
+                    if (!floatButtonDragListener.hasUserDragged) {
+                        positionFloatButtonAutomatically()
+                    } else {
+                        floatButtonDragListener.clampToSafeBounds(v)
+                    }
+                }
+                insets
+            }
+            post { positionFloatButtonAutomatically() }
         }
 
         virtualKeyEsc.setOnClickListener {
@@ -479,6 +498,16 @@ abstract class GameAttectActivity : Activity() {
         refreshXmlQuickSettingsUi()
     }
 
+    private fun modifierBitForAndroidKey(androidKeyCode: Int): Byte {
+        return when (androidKeyCode) {
+            KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> KEYBOARD_MODIFIER_SHIFT
+            KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> KEYBOARD_MODIFIER_CTRL
+            KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT -> KEYBOARD_MODIFIER_ALT
+            KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT -> KEYBOARD_MODIFIER_META
+            else -> 0.toByte()
+        }
+    }
+
     private fun pressKey(androidKeyCode: Int, modifierState: Byte = 0.toByte()) {
         val keyCode = translateKeyCode(androidKeyCode, 0)
         if (keyCode == 0.toShort()) {
@@ -486,34 +515,29 @@ abstract class GameAttectActivity : Activity() {
         }
         onExternalHostInputSent?.invoke()
         scope.launch {
-            withContext(Dispatchers.Main) {
-                sendKeyboardInput(keyCode, KEYBOARD_KEY_DOWN, modifierState, 0.toByte())
-            }
+            sendKeyboardInput(keyCode, KEYBOARD_KEY_DOWN, modifierState, 0.toByte())
             delay(16)
-            withContext(Dispatchers.Main) {
-                sendKeyboardInput(keyCode, KEYBOARD_KEY_UP, 0.toByte(), 0.toByte())
-            }
+            sendKeyboardInput(keyCode, KEYBOARD_KEY_UP, 0.toByte(), 0.toByte())
         }
     }
 
     private fun pressKeys(vararg androidKeyCodes: Int) {
-        val keycodes = androidKeyCodes.map { translateKeyCode(it, 0) }
-        if (keycodes.find { it == 0.toShort() } != null) {
+        val pairs = androidKeyCodes.map { it to translateKeyCode(it, 0) }
+        if (pairs.any { it.second == 0.toShort() }) {
             return
         }
         onExternalHostInputSent?.invoke()
         scope.launch {
-            keycodes.forEach { keyCode ->
-                withContext(Dispatchers.Main) {
-                    sendKeyboardInput(keyCode, KEYBOARD_KEY_DOWN, 0.toByte(), 0.toByte())
-                }
+            var activeModifiers = 0
+            pairs.forEach { (androidCode, keyCode) ->
+                activeModifiers = activeModifiers or (modifierBitForAndroidKey(androidCode).toInt() and 0xFF)
+                sendKeyboardInput(keyCode, KEYBOARD_KEY_DOWN, activeModifiers.toByte(), 0.toByte())
                 delay(5)
             }
             delay(16)
-            keycodes.reversed().forEach { keyCode ->
-                withContext(Dispatchers.Main) {
-                    sendKeyboardInput(keyCode, KEYBOARD_KEY_UP, 0.toByte(), 0.toByte())
-                }
+            pairs.reversed().forEach { (androidCode, keyCode) ->
+                activeModifiers = activeModifiers and (modifierBitForAndroidKey(androidCode).toInt() and 0xFF).inv()
+                sendKeyboardInput(keyCode, KEYBOARD_KEY_UP, activeModifiers.toByte(), 0.toByte())
                 delay(5)
             }
         }
@@ -522,12 +546,43 @@ abstract class GameAttectActivity : Activity() {
     private fun pressMouseKey(button: Byte) {
         onExternalHostInputSent?.invoke()
         scope.launch {
-            withContext(Dispatchers.Main) {
-                mouseButtonDown(button)
-            }
+            mouseButtonDown(button)
             delay(16)
-            withContext(Dispatchers.Main) {
-                mouseButtonUp(button)
+            mouseButtonUp(button)
+        }
+    }
+
+    fun updateFloatButtonPerfOverlayAvoidance(overlayVisible: Boolean, overlayBottomPx: Int) {
+        lastPerfOverlayVisible = overlayVisible
+        lastPerfOverlayBottomPx = overlayBottomPx
+        if (!::floatButton.isInitialized) return
+        floatButton.post { positionFloatButtonAutomatically() }
+    }
+
+    private fun positionFloatButtonAutomatically() {
+        if (!::floatButton.isInitialized || floatButtonDragListener.hasUserDragged) return
+        val bounds = floatButtonDragListener.computeSafeBounds(floatButton)
+        val gapPx = 8f * resources.displayMetrics.density
+        if (lastPerfOverlayVisible && lastPerfOverlayBottomPx > 0) {
+            val belowOverlayY = lastPerfOverlayBottomPx + gapPx
+            if (belowOverlayY <= bounds.maxY) {
+                floatButtonDragListener.setAutomaticPosition(floatButton, bounds.minX, belowOverlayY)
+            } else {
+                // If screen height is very short, move cleanly to the top-right safe corner
+                floatButtonDragListener.setAutomaticPosition(floatButton, bounds.maxX, bounds.minY)
+            }
+        } else {
+            floatButtonDragListener.setAutomaticPosition(floatButton, bounds.minX, bounds.minY)
+        }
+    }
+
+    fun clampFloatButtonPosition() {
+        if (!::floatButton.isInitialized) return
+        floatButton.post {
+            if (!floatButtonDragListener.hasUserDragged) {
+                positionFloatButtonAutomatically()
+            } else {
+                floatButtonDragListener.clampToSafeBounds(floatButton)
             }
         }
     }
@@ -552,7 +607,6 @@ abstract class GameAttectActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         kotlin.runCatching { scope.cancel() }
-        kotlin.runCatching { myCoroutineContext.close() }
     }
 
     companion object {

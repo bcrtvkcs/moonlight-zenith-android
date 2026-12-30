@@ -10,7 +10,7 @@
     <string name="conn_error_title">Bağlantı Hatası</string>
     <string name="conn_starting">Başlatılıyor</string>
     <string name="conn_error_msg">Başlatma başarısız</string>
-    <string name="summary_audio_config_list">Ev-sinema sistemleri için 5.1 yada 7.1 surround sesi etkinleştir</string>
+    <string name="summary_audio_config_list">Ev-sinema sistemleri için 5.1 veya 7.1 surround sesi etkinleştir</string>
     <string name="title_checkbox_host_audio">Sesleri bilgisayarda oynat</string>
     <string name="suffix_seekbar_bitrate_mbps">Mbps</string>
     <string name="error_pc_offline">Bilgisayar çevrimdışı</string>
@@ -40,7 +40,7 @@
     <string name="scut_invalid_uuid">Tanımlanmış bilgisayar geçerli değil</string>
     <string name="nettest_text_waiting">Moonlight, gerekli bağlantı noktalarının engellenmediğini belirlemek için ağ bağlantınızı test ediyor.
 \n
-\nBu bir kaç saniye sürebilir…</string>
+\nBu birkaç saniye sürebilir…</string>
     <string name="nettest_title_done">Ağ Testi Tamamlandı</string>
     <string name="nettest_text_inconclusive">Moonlight\'ın bağlantı testi sunucularından hiçbirine erişilemediği için ağ testi gerçekleştirilemedi. İnternet bağlantınızı kontrol edin veya daha sonra tekrar deneyin.</string>
     <string name="nettest_text_failure">Cihazınızın mevcut ağ bağlantısı Moonlight\'ı engelliyor gibi görünüyor. Bu ağa bağlıyken İnternet üzerinden yayın akışı çalışmayabilir.
@@ -161,7 +161,7 @@
     <string name="error_404">GFE bir HTTP 404 hatası bildirdi. Bilgisayarınızın desteklenen bir GPU çalıştırdığından emin olun. Uzak masaüstü yazılımı kullanmak da bu hataya neden olabilir. Cihazınızı yeniden başlatmayı veya GFE\'yi yeniden yüklemeyi deneyin.</string>
     <string name="message_decoding_error">Moonlight, bu cihazın video kod çözücüsüyle uyumsuzluk nedeniyle çöktü. Kilitlenmeler devam ederse akış ayarlarını değiştirmeyi deneyin.</string>
     <string name="conn_hardware_latency">Ortalama donanım kod çözme gecikmesi:</string>
-    <string name="title_decoding_reset">Video Ayarlarını Sıfırla</string>
+    <string name="title_decoding_reset">Video Ayarları Sıfırlandı</string>
     <string name="searching_pc">Yerel ağınızdaki ana bilgisayarlar aranıyor…
 \n
 \n Sunshine ana bilgisayarınızda çalıştığından veya GeForce Experience SHIELD ayarlarında GameStream etkinleştirildiğinden emin olun.</string>
@@ -275,7 +275,7 @@
     <string name="title_checkbox_disable_warnings">Uyarı mesajlarını devre dışı bırak</string>
     <string name="resolution_prefix_native_landscape">(Yatay)</string>
     <string name="resolution_prefix_native_portrait">(Dikey)</string>
-    <string name="summary_disable_frame_drop">Bazı cihazlarda mikro kekemeliği azaltabilir ancak gecikmeyi artırabilir</string>
+    <string name="summary_disable_frame_drop">Bazı cihazlarda mikro takılmaları azaltabilir ancak gecikmeyi artırabilir</string>
     <string name="resolution_360p">360p</string>
     <string name="pcview_menu_eol">NVIDIA GameStream Hizmet Sonu</string>
     <string name="resolution_720p">720p</string>
@@ -424,6 +424,8 @@
     <string name="summary_async_video_decoder">Sorgulama döngüsü yerine olay tabanlı MediaCodec.Callback kullanır (çökme olursa otomatik senkron moda döner)</string>
     <string name="title_video_upscaler">Vulkan video ölçekleyici</string>
     <string name="summary_video_upscaler">Yerel Android Vulkan 1.1 FP16 uzamsal ölçekleme ve keskinleştirme (Android 10+, SDR; Kapalı iken sıfır kopyalı doğrudan çıkış korunur)</string>
+    <string name="summary_video_upscaler_hdr_bypass">HDR etkin: HDR10 yayınları 10-bit PQ görüntüyü korumak için 8-bit Vulkan ölçekleyiciyi otomatik olarak atlar</string>
+    <string name="summary_audio_backend_audiofx_fallback">AudioFX etkin: Sistem ekolayzeri için Otomatik mod AudioTrack kullanır (Oboe için Yerel Oboe seçin)</string>
     <string name="video_upscaler_none">Kapalı (Doğrudan Sıfır Kopya)</string>
     <string name="video_upscaler_sgsr">Snapdragon GSR 1.0 (Hızlı)</string>
     <string name="video_upscaler_sgsr_hq">Snapdragon GSR 1.0 HQ</string>

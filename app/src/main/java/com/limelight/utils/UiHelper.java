@@ -310,7 +310,8 @@ public class UiHelper {
                         }
                     }
                     View addPcFab = activity.findViewById(R.id.manuallyAddPc);
-                    if (addPcFab != null && addPcFab.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                    View navRail = activity.findViewById(R.id.m3_nav_rail);
+                    if (navRail == null && addPcFab != null && addPcFab.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                         ViewGroup.MarginLayoutParams lp =
                                 (ViewGroup.MarginLayoutParams) addPcFab.getLayoutParams();
                         int targetBottom = navBottomInset + (int) (16 * density + 0.5f);

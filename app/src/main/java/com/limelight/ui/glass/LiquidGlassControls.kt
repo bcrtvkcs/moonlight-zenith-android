@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -361,6 +362,10 @@ fun LiquidGlassSwitch(
     }
 
     val trackBackdrop = rememberLayerBackdrop()
+    val isThumbGlassActive = isRenderEffectSupported() &&
+        (dampedDragAnimation.pressProgress > 0.005f ||
+            abs(dampedDragAnimation.scaleX - 1f) > 0.005f ||
+            abs(dampedDragAnimation.scaleY - 1f) > 0.005f)
 
     Box(
         contentAlignment = Alignment.CenterStart,
@@ -373,7 +378,7 @@ fun LiquidGlassSwitch(
     ) {
         Box(
             modifier = Modifier
-                .layerBackdrop(trackBackdrop)
+                .then(if (isThumbGlassActive) Modifier.layerBackdrop(trackBackdrop) else Modifier)
                 .clip(CircleShape)
                 .drawBehind {
                     val value = dampedDragAnimation.value
@@ -382,72 +387,80 @@ fun LiquidGlassSwitch(
                 .size(64f.dp, 28f.dp)
         )
 
-        Box(
-            modifier = Modifier
-                .graphicsLayer {
-                    val value = dampedDragAnimation.value
-                    val padding = 2f.dp.toPx()
-                    translationX =
-                        if (isLtr) lerp(padding, padding + dragWidth, value)
-                        else lerp(-padding, -(padding + dragWidth), value)
-                }
-                .drawBackdrop(
-                    backdrop = rememberCombinedBackdrop(
-                        backdrop,
-                        rememberBackdrop(trackBackdrop) { drawBackdrop ->
-                            val progress = dampedDragAnimation.pressProgress
-                            val scaleX = lerp(2f / 3f, 0.75f, progress)
-                            val scaleY = lerp(0f, 0.75f, progress)
-                            scale(scaleX, scaleY) {
-                                drawBackdrop()
-                            }
+        val thumbBaseMod = Modifier
+            .graphicsLayer {
+                val value = dampedDragAnimation.value
+                val padding = 2f.dp.toPx()
+                translationX =
+                    if (isLtr) lerp(padding, padding + dragWidth, value)
+                    else lerp(-padding, -(padding + dragWidth), value)
+            }
+        val thumbMod = if (isThumbGlassActive) {
+            thumbBaseMod.drawBackdrop(
+                backdrop = rememberCombinedBackdrop(
+                    backdrop,
+                    rememberBackdrop(trackBackdrop) { drawBackdrop ->
+                        val progress = dampedDragAnimation.pressProgress
+                        val scaleX = lerp(2f / 3f, 0.75f, progress)
+                        val scaleY = lerp(0f, 0.75f, progress)
+                        scale(scaleX, scaleY) {
+                            drawBackdrop()
                         }
-                    ),
-                    shape = { CircleShape },
-                    effects = {
-                        val progress = dampedDragAnimation.pressProgress
-                        blur(8f.dp.toPx() * (1f - progress))
-                        lens(
-                            5f.dp.toPx() * progress,
-                            10f.dp.toPx() * progress,
-                            chromaticAberration = true
-                        )
-                    },
-                    highlight = {
-                        val progress = dampedDragAnimation.pressProgress
-                        Highlight.Ambient.copy(
-                            width = Highlight.Ambient.width / 1.5f,
-                            blurRadius = Highlight.Ambient.blurRadius / 1.5f,
-                            alpha = progress
-                        )
-                    },
-                    shadow = {
-                        Shadow(
-                            radius = 4f.dp,
-                            color = Color.Black.copy(alpha = 0.05f)
-                        )
-                    },
-                    innerShadow = {
-                        val progress = dampedDragAnimation.pressProgress
-                        InnerShadow(
-                            radius = 4f.dp * progress,
-                            alpha = progress
-                        )
-                    },
-                    layerBlock = {
-                        scaleX = dampedDragAnimation.scaleX
-                        scaleY = dampedDragAnimation.scaleY
-                        val velocity = dampedDragAnimation.velocity / 50f
-                        scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                        scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                    },
-                    onDrawSurface = {
-                        val progress = dampedDragAnimation.pressProgress
-                        drawRect(Color.White.copy(alpha = 1f - progress))
                     }
-                )
-                .size(40f.dp, 24f.dp)
-        )
+                ),
+                shape = { CircleShape },
+                effects = {
+                    val progress = dampedDragAnimation.pressProgress
+                    if (progress > 0.005f && progress < 0.995f) {
+                        blur(8f.dp.toPx() * (1f - progress))
+                    }
+                    lens(
+                        5f.dp.toPx() * progress,
+                        10f.dp.toPx() * progress,
+                        chromaticAberration = true
+                    )
+                },
+                highlight = {
+                    val progress = dampedDragAnimation.pressProgress
+                    Highlight.Ambient.copy(
+                        width = Highlight.Ambient.width / 1.5f,
+                        blurRadius = Highlight.Ambient.blurRadius / 1.5f,
+                        alpha = progress
+                    )
+                },
+                shadow = {
+                    Shadow(
+                        radius = 4f.dp,
+                        color = Color.Black.copy(alpha = 0.05f)
+                    )
+                },
+                innerShadow = {
+                    val progress = dampedDragAnimation.pressProgress
+                    InnerShadow(
+                        radius = 4f.dp * progress,
+                        alpha = progress
+                    )
+                },
+                layerBlock = {
+                    scaleX = dampedDragAnimation.scaleX
+                    scaleY = dampedDragAnimation.scaleY
+                    val velocity = dampedDragAnimation.velocity / 50f
+                    scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                    scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                },
+                onDrawSurface = {
+                    val progress = dampedDragAnimation.pressProgress
+                    drawRect(Color.White.copy(alpha = 1f - progress))
+                }
+            )
+        } else {
+            thumbBaseMod
+                .clip(CircleShape)
+                .background(Color.White)
+                .border(0.5.dp, Color.Black.copy(alpha = 0.08f), CircleShape)
+        }
+
+        Box(modifier = thumbMod.size(40f.dp, 24f.dp))
     }
 }
 
@@ -1115,8 +1128,12 @@ fun LiquidGlassLivePreviewCard(
 ) {
     val context = LocalContext.current
     val previewBackdrop = rememberLayerBackdrop()
-    val customBitmap = remember(bgState.hasCustomImage, bgState.imageVersion) {
-        if (bgState.hasCustomImage) UiBackgroundManager.loadCustomBitmapSync(context) else null
+    val customBitmap = remember(
+        bgState.isCustomImageActive,
+        bgState.imageVersion,
+        bgState.blurredVersion
+    ) {
+        if (bgState.isCustomImageActive) UiBackgroundManager.getCachedCustomBitmapOrLoadAsync(context) else null
     }
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
@@ -1157,62 +1174,64 @@ fun LiquidGlassLivePreviewCard(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    Canvas(
+                    Spacer(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color(0xFF0E1220))
-                    ) {
-                        val w = size.width
-                        val h = size.height
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(Color(0xFFFF5E8E), Color.Transparent),
-                                center = Offset(w * 0.22f, h * 0.30f),
-                                radius = w * 0.42f
-                            ),
-                            radius = w * 0.42f,
-                            center = Offset(w * 0.22f, h * 0.30f)
-                        )
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(Color(0xFF3CE8FF), Color.Transparent),
-                                center = Offset(w * 0.78f, h * 0.68f),
-                                radius = w * 0.46f
-                            ),
-                            radius = w * 0.46f,
-                            center = Offset(w * 0.78f, h * 0.68f)
-                        )
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(primary, tertiary, Color.Transparent),
-                                center = Offset(w * 0.54f, h * 0.25f),
-                                radius = w * 0.38f
-                            ),
-                            radius = w * 0.38f,
-                            center = Offset(w * 0.54f, h * 0.25f)
-                        )
-                        val step = 22.dp.toPx()
-                        var x = step
-                        while (x < w) {
-                            drawLine(
-                                color = Color.White.copy(alpha = 0.28f),
-                                start = Offset(x, 0f),
-                                end = Offset(x, h),
-                                strokeWidth = 1.2.dp.toPx()
-                            )
-                            x += step
-                        }
-                        var y = step
-                        while (y < h) {
-                            drawLine(
-                                color = Color.White.copy(alpha = 0.28f),
-                                start = Offset(0f, y),
-                                end = Offset(w, y),
-                                strokeWidth = 1.2.dp.toPx()
-                            )
-                            y += step
-                        }
-                    }
+                            .drawWithCache {
+                                val w = size.width
+                                val h = size.height
+                                val c1 = Offset(w * 0.22f, h * 0.30f)
+                                val r1 = w * 0.42f
+                                val b1 = Brush.radialGradient(
+                                    colors = listOf(Color(0xFFFF5E8E), Color.Transparent),
+                                    center = c1,
+                                    radius = r1.coerceAtLeast(1f)
+                                )
+                                val c2 = Offset(w * 0.78f, h * 0.68f)
+                                val r2 = w * 0.46f
+                                val b2 = Brush.radialGradient(
+                                    colors = listOf(Color(0xFF3CE8FF), Color.Transparent),
+                                    center = c2,
+                                    radius = r2.coerceAtLeast(1f)
+                                )
+                                val c3 = Offset(w * 0.54f, h * 0.25f)
+                                val r3 = w * 0.38f
+                                val b3 = Brush.radialGradient(
+                                    colors = listOf(primary, tertiary, Color.Transparent),
+                                    center = c3,
+                                    radius = r3.coerceAtLeast(1f)
+                                )
+                                val step = 22.dp.toPx()
+                                val lineWidth = 1.2.dp.toPx()
+                                val gridColor = Color.White.copy(alpha = 0.28f)
+                                onDrawBehind {
+                                    drawCircle(brush = b1, radius = r1, center = c1)
+                                    drawCircle(brush = b2, radius = r2, center = c2)
+                                    drawCircle(brush = b3, radius = r3, center = c3)
+                                    var x = step
+                                    while (x < w) {
+                                        drawLine(
+                                            color = gridColor,
+                                            start = Offset(x, 0f),
+                                            end = Offset(x, h),
+                                            strokeWidth = lineWidth
+                                        )
+                                        x += step
+                                    }
+                                    var y = step
+                                    while (y < h) {
+                                        drawLine(
+                                            color = gridColor,
+                                            start = Offset(0f, y),
+                                            end = Offset(w, y),
+                                            strokeWidth = lineWidth
+                                        )
+                                        y += step
+                                    }
+                                }
+                            }
+                    )
                 }
 
                 Row(
