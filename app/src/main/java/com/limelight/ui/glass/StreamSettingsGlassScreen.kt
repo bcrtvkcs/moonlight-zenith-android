@@ -89,7 +89,7 @@ import com.limelight.preferences.SeekBarPreference
 import com.limelight.preferences.StreamSettings
 import com.limelight.ui.background.UiBackgroundManager
 import com.limelight.ui.background.UiBackgroundState
-import com.limelight.utils.CodecDiagnosticsHelper
+import com.limelight.binding.video.CodecDiagnosticsHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
