@@ -125,6 +125,7 @@ android {
     ndkVersion "30.0.16248370"
 
     compileSdk 37
+    compileSdkMinor 1
 
     namespace 'com.limelight'
 
